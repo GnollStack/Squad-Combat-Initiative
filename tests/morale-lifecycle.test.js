@@ -40,6 +40,28 @@ test("timed morale effects store value and units on the registered and custom pa
   }
 });
 
+test("a condition-immune actor's morale effect takes its own id, so it is not lost", async () => {
+  // On Foundry 14.370 / dnd5e 6.0.6 a fixed-id condition effect on an immune actor was gone right after it was
+  // created, so the immune actor kept no morale effect at all.
+  environment();
+  CONFIG.statusEffects = { fleeing: { id: "fleeing" } };
+  globalThis.getDocumentClass = () => ({ fromStatusEffect: async id => ({ toObject: () => ({ _id: "dnd5efleeing0000", name: "Fleeing", statuses: [id] }) }) });
+  try {
+    const immune = combat().combatants[0];
+    immune.actor.system = { ...(immune.actor.system ?? {}), traits: { ci: { value: new Set(["fleeing"]) } } };
+    await fail(immune);
+    assert.equal(immune.actor.effects.length, 1);
+    assert.equal(immune.actor.effects[0]._id, undefined);
+
+    // An actor without the immunity still takes the fixed id.
+    const plain = combat().combatants[0];
+    await fail(plain);
+    assert.equal(plain.actor.effects[0]._id, "dnd5efleeing0000");
+  } finally {
+    delete globalThis.getDocumentClass;
+  }
+});
+
 test("clearing morale tolerates effects that vanished while the delete was in flight", async () => {
   environment();
   const member = combat().combatants[0];

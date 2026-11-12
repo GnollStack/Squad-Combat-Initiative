@@ -698,8 +698,12 @@ export class MoraleManager {
     // dnd5e adds its condition effect a moment after any other effect carrying the status, so the fixed id is
     // kept only while nothing on the actor carries the status yet; otherwise the condition is already represented
     // and this effect takes its own id, as it did before.
+    // An actor immune to the condition does not keep a fixed-id condition effect: it is gone right after it is
+    // created (seen live on Foundry 14.370 / dnd5e 6.0.6), which left no morale effect at all. Its own id keeps the
+    // effect, and dnd5e still withholds the status from the immune actor.
     const canonicalId = typeof effectData._id === "string" && effectData._id ? effectData._id : null;
-    const keepId = !!canonicalId && !this._actorHasEffect(actor, canonicalId) && !this._actorHasStatus(actor, statusId);
+    const keepId = !!canonicalId && !this._actorImmuneTo(actor, statusId)
+      && !this._actorHasEffect(actor, canonicalId) && !this._actorHasStatus(actor, statusId);
     if (!keepId) delete effectData._id;
     if (statusId === "fleeing") effectData.description = game.i18n.localize("SCI.Effect.FleeingDescription");
     effectData.flags = {
@@ -735,6 +739,13 @@ export class MoraleManager {
       if (!statuses) return false;
       return typeof statuses.has === "function" ? statuses.has(statusId) : Array.from(statuses).includes(statusId);
     });
+  }
+
+  /** Whether the actor is immune to this condition (dnd5e `system.traits.ci.value`, a Set; an array in tests). */
+  static _actorImmuneTo(actor, statusId) {
+    const value = actor?.system?.traits?.ci?.value;
+    if (!value) return false;
+    return typeof value.has === "function" ? value.has(statusId) : Array.from(value).includes(statusId);
   }
 
   /** Whether an effect with this id is on the actor; the collection may be a plain array in tests. */

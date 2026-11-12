@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { environment } from "./fixtures.js";
 environment();
-const { rectOnScreen, fitFloatingDock, waitForStillDock } = await import("../scripts/diagnostics-automation.js");
+const { rectOnScreen, fitFloatingDock, waitForStillDock, waitForShownDock } = await import("../scripts/diagnostics-automation.js");
 
 const rect = (left, top, width, height) => ({ left, top, width, height, right: left + width, bottom: top + height });
 
@@ -31,6 +31,19 @@ test("a floating dock is positioned again so Foundry fits it to the window, and 
   assert.equal(fitFloatingDock(closed), null);
   assert.equal(fitFloatingDock(null), null);
   assert.equal(calls.length, 1);
+});
+
+test("a dock Carousel has just built is fitted only once it is shown with a size", async () => {
+  // The 2026-11-11 vertical run on Foundry 14.370: the new dock still had `hidden`, measured 0x0, and was not moved.
+  const classes = new Set(["hidden"]);
+  let box = rect(0, 0, 0, 0);
+  const element = { isConnected: true, classList: { contains: (name) => classes.has(name) }, getBoundingClientRect: () => box };
+  setTimeout(() => { classes.delete("hidden"); box = rect(540, 928, 136, 678); }, 30);
+  assert.equal(await waitForShownDock({ element }, 1000), true);
+
+  const never = { element: { isConnected: true, classList: { contains: () => true }, getBoundingClientRect: () => rect(0, 0, 0, 0) } };
+  assert.equal(await waitForShownDock(never, 60), false);
+  assert.equal(await waitForShownDock(null, 60), false);
 });
 
 function animation({ id = "", className = "sci-carousel-squad", iterations = 1, delay = 0, currentTime = 0, playState = "running" } = {}) {

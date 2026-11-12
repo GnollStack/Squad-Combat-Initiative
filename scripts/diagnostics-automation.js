@@ -702,6 +702,7 @@ export async function runAutomation(args = {}, context = {}) {
         let stackDetails = { skipped: "the carousel is vertical in this world" };
         if (!dock.isVertical) {
           // Fitted before the stack opens, because a stack chooses its side from where its card is on screen.
+          await waitForShownDock(dock);
           const dockRect = fitFloatingDock(dock);
           fitted = dockRect !== null;
           await game.settings.set(MODULE_ID, "carouselExpandDirection", "away");
@@ -1032,6 +1033,7 @@ export async function runAutomation(args = {}, context = {}) {
           // Carousel rebuilds the dock first and switches the list to the new direction afterwards.
           const flow = layout.direction === "columnFloat" ? "column" : "row";
           await waitForCondition(() => { const root = currentList(); return cardIn(root)?.classList.contains("sci-expanded") && shownIn(root, members.slice(0, 4)).length === 3 && getComputedStyle(root).flexDirection === flow; }, 5000);
+          const dockShown = await waitForShownDock(ui.combatDock);
           const dockRect = fitFloatingDock(ui.combatDock);
           finishAnimations(document.body);
           const list = currentList();
@@ -1053,8 +1055,8 @@ export async function runAutomation(args = {}, context = {}) {
           assertAutomationCondition(rects.length >= 1 && clear, "The stack overlaps its card in this layout.", { layout, card: cardRect, rects, stillMoving });
           const viewport = [window.innerWidth, window.innerHeight];
           // A stack sits beside its card, so it can only be judged on screen when the card is.
-          assertAutomationCondition(rectOnScreen(cardRect, viewport), "Carousel's window left the squad card off the screen in this layout.", { layout, card: cardRect, dock: dockRect, window: viewport });
-          assertAutomationCondition(rects.every((rect) => rectOnScreen(rect, viewport)), "The stack ran off the screen in this layout.", { layout, card: cardRect, dock: dockRect, rects, window: viewport, stillMoving });
+          assertAutomationCondition(rectOnScreen(cardRect, viewport), "Carousel's window left the squad card off the screen in this layout.", { layout, card: cardRect, dock: dockRect, dockShown, window: viewport });
+          assertAutomationCondition(rects.every((rect) => rectOnScreen(rect, viewport)), "The stack ran off the screen in this layout.", { layout, card: cardRect, dock: dockRect, dockShown, rects, window: viewport, stillMoving });
           results.push({ label: layout.label, stacked: rects.length, opens: rects[0].top >= cardRect.bottom - 1 ? "down" : rects[0].bottom <= cardRect.top + 1 ? "up" : rects[0].left >= cardRect.right - 1 ? "right" : "left" });
         }
         return { results };
@@ -1551,6 +1553,23 @@ export async function waitForStillDock(element, timeoutMs = 3000) {
 /** Whether a rectangle lies inside the window, with a pixel of rounding either way. */
 export function rectOnScreen(rect, [width, height]) {
   return rect.left >= -1 && rect.top >= -1 && rect.right <= width + 1 && rect.bottom <= height + 1;
+}
+
+/**
+ * Waits until Carousel shows a dock it has just built. Carousel builds the dock with the class `hidden` and removes it
+ * from a timer once its intro starts, so a dock measured before that is 0x0 and fitting it moves nothing: on 14.370 a
+ * vertical dock was then revealed at the old saved position, running off a 1115-high window.
+ * @returns {Promise<boolean>} Whether the dock is shown with a size.
+ */
+export async function waitForShownDock(dock, timeoutMs = 3000) {
+  const shown = () => {
+    const element = dock?.element;
+    if (!element?.isConnected || element.classList?.contains("hidden")) return false;
+    const { width, height } = element.getBoundingClientRect();
+    return width > 0 && height > 0;
+  };
+  await waitForCondition(shown, timeoutMs);
+  return shown();
 }
 
 /**
