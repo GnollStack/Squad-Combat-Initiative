@@ -34,15 +34,34 @@ function bindMenuDismissal(doc) {
   doc.addEventListener("focusin", dismissOutside, true);
 }
 
+function squadDisplayName(combat, groupId, group, members, names) {
+  if (!names?.squadLabel || game.user.isGM) return group.name;
+  // Legacy auto-groups used the actor name and an optional numeric suffix starting at 2.
+  // Supply the inferred origin only to the viewer's resolver, without rewriting saved names.
+  if (!group.nameOrigin && typeof group.name === "string") {
+    const base = group.name.replace(/ (?:[2-9]|[1-9]\d+)$/, "");
+    const matching = members.filter(member => {
+      const actorName = (member.token?.baseActor ?? member.actor)?.name ?? member.name;
+      return actorName === group.name || actorName === base;
+    });
+    if (matching.length) return names.squadLabel(combat, groupId, { ...group, nameOrigin: "actor" }, matching);
+  }
+  return names.squadLabel(combat, groupId, group, members);
+}
+
 export function getSquadCardModel(combat, groupId, manager = canManageGroups()) {
   const group = combat.getFlag(MODULE_ID, `groups.${groupId}`);
   if (!group) return null;
   const allMembers = Array.from(combat.turns ?? combat.combatants).filter(c => c.getFlag(MODULE_ID, "groupId") === groupId && !hasNativeGroup(c));
   const members = manager ? allMembers : allMembers.filter(c => !c.hidden && c.visible !== false);
   if (!manager && (group.hidden || !members.length)) return null;
+  const names = globalThis.game?.modules?.get?.("veiled-names")?.api;
+  const captain = members.find(c => c.id === group.captainId);
   const living = members.filter(c => !(c.isDefeated ?? c.defeated) && !(Number.isFinite(c.actor?.system?.attributes?.hp?.value) && c.actor.system.attributes.hp.value <= 0));
   return {
-    groupId, group, manager, members, captain: members.find(c => c.id === group.captainId),
+    groupId, group, manager, members, captain,
+    displayName: squadDisplayName(combat, groupId, group, allMembers, names),
+    captainName: captain && (names?.resolveName?.(captain)?.label ?? captain.name),
     living: living.length, broken: living.filter(c => c.getFlag(MODULE_ID, "moraleStatus") === "failed").length,
     holding: living.filter(c => c.getFlag(MODULE_ID, "moraleStatus") === "passed").length,
     active: members.some(c => c.id === combat.combatant?.id), unrolled: members.some(c => !Number.isFinite(c.initiative)),
@@ -175,6 +194,7 @@ function makeCard(combat, model, expanded, morale, showMorale, detail) {
   const template = cardTemplate();
   if (!template) return null;
   const { group, groupId, manager, captain } = model;
+  const title = model.displayName;
   const row = document.createElement("li");
   row.className = `sci-combatant-group sci-squad-card${expanded ? "" : " collapsed"}${model.active ? " sci-active-group" : ""}${group.hidden ? " sci-hidden" : ""}`;
   row.dataset.groupKey = groupId;
@@ -206,7 +226,7 @@ function makeCard(combat, model, expanded, morale, showMorale, detail) {
   row.innerHTML = template({
     manager, expanded, chevron: expanded ? "up" : "down",
     iconSrc: sanitizeImagePath(group.img, "icons/svg/combat.svg"), changeIconLabel: t("SCI.Card.ChangeIcon"),
-    name: group.name, renameTitle: t("SCI.Card.Rename"), renameLabel: game.i18n.format("SCI.Card.RenameLabel", { name: group.name }),
+    name: title, renameTitle: t("SCI.Card.Rename"), renameLabel: game.i18n.format("SCI.Card.RenameLabel", { name: title }),
     showMeta: detail !== SQUAD_CARD_DETAIL.MINIMAL,
     count: game.i18n.format(model.members.length === 1 ? "SCI.Card.MemberCountOne" : "SCI.Card.MemberCount", { count: model.members.length }),
     mode: localizeEnumValue("SCI.InitiativeModeName", group.initiativeMode ?? "average"),
@@ -214,7 +234,7 @@ function makeCard(combat, model, expanded, morale, showMorale, detail) {
     initiativeLabel: t("SCI.Tracker.EditInitiative"), initiativeTitle: t(emptyReason || "SCI.Tracker.EditInitiative"), initiativeReason: emptyReason ? t(emptyReason) : null,
     toggleLabel: t("SCI.Card.ToggleMembers"),
     showSummary: showCaptain || showHidden || showMoraleSummary,
-    showCaptain, captainName: captain?.name ?? null, noCaptainLabel: t("SCI.Tracker.NoCaptain"),
+    showCaptain, captainName: model.captainName, noCaptainLabel: t("SCI.Tracker.NoCaptain"),
     showHidden, hiddenLabel: t("SCI.Card.Hidden"),
     showMorale: showMoraleSummary, moraleSummary: game.i18n.format("SCI.Card.MoraleSummary", { living: model.living, holding: model.holding, broken: model.broken }),
     moreLabel: t("SCI.Card.More"), primary, secondary, more,

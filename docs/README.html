@@ -86,6 +86,7 @@
 <summary><strong>Squad setup, assignment, and presets</strong></summary>
 <p><strong>Create expanded squad cards in the sidebar and tracker popout.</strong></p>
 <p>Create custom groups from selected tokens, build empty groups for drag/drop setup, or auto-group combatants by actor or token disposition. Existing groups are skipped unless you choose to regroup them.</p>
+<p>With Veiled Names enabled, the tracker and Carousel use each viewer’s squad and captain labels. Older squads whose titles match a current member’s actor name, including numbered duplicates such as <strong>Bone Devil 2</strong>, use the same concealment rule. The GM keeps the saved title. Set a public squad alias in Veiled Names to choose exactly what players see.</p>
 <table>
 <thead>
 <tr>
@@ -353,7 +354,7 @@
 </tbody>
 </table>
 <p>Hidden groups are hidden from players and shown muted to managers. Player cards summarize permitted members only, omit hidden captains and member details, and disappear for empty or all-hidden squads. Highlights respect token visibility.</p>
-<p>With morale enabled, <strong>Player Morale Visibility</strong> controls SCI's tracker summaries and individual morale badges: <strong>Visible Members</strong> (default) shows information only for members that player can see; <strong>GM Only</strong> hides both from players. This is a display preference: chat messages and Foundry condition icons retain their own visibility. It does not hide underlying document data or change morale mechanics.</p>
+<p>With morale enabled, <strong>Player Morale Visibility</strong> controls SCI's tracker summaries and individual morale badges: <strong>GM Only</strong> (default) hides both from players; <strong>Visible Members</strong> shows information only for members that player can see. This is a display preference: chat messages and Foundry condition icons retain their own visibility. It does not hide underlying document data or change morale mechanics.</p>
 </details>
 <p><a id="squad-morale"></a></p>
 <details>
@@ -672,11 +673,11 @@ DC:   10 + casualty count
 <tbody>
 <tr>
 <td>Foundry VTT</td>
-<td>v14 only, build 14.367 or later; verified on 14.369</td>
+<td>v14 only, build 14.367 or later; verified on 14.371</td>
 </tr>
 <tr>
 <td><a href="https://github.com/foundryvtt/dnd5e">D&amp;D 5e System</a></td>
-<td>6.0.6 or later; verified on 6.0.6</td>
+<td>6.0.6 or later; verified on 6.1.2</td>
 </tr>
 <tr>
 <td><a href="https://github.com/ruipin/fvtt-lib-wrapper">libWrapper</a></td>
@@ -697,8 +698,8 @@ DC:   10 + casualty count
 <div style="text-align: center;">
 <h2 id="compatibility">Compatibility</h2>
 </div>
-<p><strong>Foundry VTT:</strong> v14 only, build 14.367 or later; verified on <strong>14.369</strong>. Foundry V13 worlds should stay on the final 13.x module release.</p>
-<p><strong>Game system:</strong> <strong>dnd5e</strong> 6.0.6 or later; verified on <strong>6.0.6</strong>. Worlds on dnd5e 5.x should stay on module version 14.3.0, the last release that supports them.</p>
+<p><strong>Foundry VTT:</strong> v14 only, build 14.367 or later; verified on <strong>14.371</strong>. Foundry V13 worlds should stay on the final 13.x module release.</p>
+<p><strong>Game system:</strong> <strong>dnd5e</strong> 6.0.6 or later; verified on <strong>6.1.2</strong>. Worlds on dnd5e 5.x should stay on module version 14.3.0, the last release that supports them.</p>
 <p><strong>Required modules:</strong> <strong>libWrapper</strong>, for group ordering and group-aware <strong>Roll All</strong> and <strong>Roll NPCs</strong>. Keep it enabled.</p>
 <p><strong>Optional modules:</strong> <a href="https://foundryvtt.com/packages/combat-tracker-dock">Carousel Combat Tracker</a> by <a href="https://foundryvtt.com/creators/theripper93/">TheRipper93</a>, tested with <strong>5.0.3</strong>, for squad cards in the carousel. SCI works without it. If a future Carousel version changes what SCI relies on, you get the normal carousel instead.</p>
 <hr />

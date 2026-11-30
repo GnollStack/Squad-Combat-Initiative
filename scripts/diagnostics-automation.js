@@ -906,7 +906,6 @@ export async function runAutomation(args = {}, context = {}) {
         await game.settings.set(MODULE_ID, "carouselSquadCards", true);
         await combat.activate();
         await waitForCondition(() => ui.combatDock?.combat === combat && ui.combatDock.element?.querySelector("#combatants .combatant-portrait"), 5000);
-        const list = ui.combatDock.element.querySelector("#combatants");
         const members = tokens.map((token) => combat.combatants.find((combatant) => combatant.tokenId === token.id));
         const createSquad = async (label, squad, data = {}) => {
           const groupId = await GroupManager.createGroup(combat, { name: fixtureName(runId, label), img: "icons/svg/combat.svg", color: "#33aaff", pinned: false, hidden: false, ...data }, []);
@@ -923,7 +922,9 @@ export async function runAutomation(args = {}, context = {}) {
         await combat.startCombat();
         await settleFixture(combat, 600);
 
-        const cardOf = (groupId) => list.querySelector(`.sci-carousel-squad[data-group-key="${groupId}"]:not(.flip-ghost)`);
+        // Starting the combat can replace the dock list after the first tracker render.
+        const cardOf = (groupId) => ui.combatDock?.element?.querySelector(`#combatants .sci-carousel-squad[data-group-key="${groupId}"]:not(.flip-ghost)`);
+        await waitForCondition(() => cardOf(openId) && cardOf(hiddenId), 5000);
         assertAutomationCondition(cardOf(openId) && cardOf(hiddenId), "The GM does not see both squad cards.");
         assertAutomationCondition(cardOf(hiddenId).classList.contains("sci-next") && cardOf(hiddenId).classList.contains("sci-hidden"), "The GM should see the hidden squad muted and up next.");
 
@@ -1940,7 +1941,8 @@ export function getFixtureCounts(scene = canvas?.scene ?? null, runId = null) {
     actors: Array.from(game.actors ?? []).filter((actor) => isFixtureDocument(actor, runId, sceneId)).length,
     activeSceneTokens: Array.from(scene.tokens ?? []).filter((token) => isFixtureDocument(token, runId, sceneId)).length,
     activeSceneCombats: sceneCombats.filter((combat) => isFixtureDocument(combat, runId, sceneId)).length,
-    chatMessages: Array.from(game.messages ?? []).filter((message) => isFixtureDocument(message, runId, sceneId)).length,
+    // Report a surviving scoped marker even when we lack sufficient evidence to delete the message.
+    chatMessages: Array.from(game.messages ?? []).filter(message => isFixtureMarker(getFixtureMarker(message), runId, sceneId)).length,
     groupFlags: sceneCombats.reduce((count, combat) => {
       const groups = combat.getFlag(MODULE_ID, "groups") ?? {};
       return count + Object.values(groups).filter((group) => isFixtureGroup(group, runId, sceneId)).length;
@@ -1964,7 +1966,14 @@ function getFixtureMarker(document) {
 function isFixtureDocument(document, runId = null, sceneId = null) {
   const marker = getFixtureMarker(document);
   if (!isFixtureMarker(marker, runId, sceneId)) return false;
-  return hasFixturePrefix(document);
+  if (hasFixturePrefix(document)) return true;
+  if (document.documentName !== "ChatMessage") return false;
+  // A name resolver can replace the speaker alias and roll flavor. The speaker document
+  // must independently carry this same run's marker and fixture prefix.
+  const speaker = document.speaker;
+  const actor = game.actors?.get(speaker?.actor);
+  const token = speaker?.scene === sceneId ? game.scenes?.get(sceneId)?.tokens?.get(speaker.token) : null;
+  return [actor, token].some(doc => doc && hasFixturePrefix(doc) && isFixtureMarker(getFixtureMarker(doc), marker.runId, marker.sceneId));
 }
 
 function isFixtureGroup(group, runId = null, sceneId = null) {

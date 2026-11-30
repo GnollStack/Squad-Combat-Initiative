@@ -24,6 +24,7 @@ const STACK_GAP = 4;
 
 /** Per-dock layout state, local to this client. */
 const dockStates = new WeakMap();
+const cardMarkup = new WeakMap();
 const boundContainers = new WeakSet();
 
 function stateFor(dock) {
@@ -231,7 +232,7 @@ function cardData(dock, model, members, portraits, { active, expanded, manager, 
   });
   return {
     img: sanitizeImagePath(group.img, "icons/svg/combat.svg"),
-    name: group.name,
+    name: model.displayName,
     count: active
       ? game.i18n.format("SCI.Carousel.Acted", { acted: activeIndex, total: model.members.length })
       : game.i18n.format(model.members.length === 1 ? "SCI.Card.MemberCountOne" : "SCI.Card.MemberCount", { count: model.members.length }),
@@ -247,7 +248,7 @@ function cardData(dock, model, members, portraits, { active, expanded, manager, 
     pinned: !!group.pinned,
     pinLabel: game.i18n.localize(group.pinned ? "SCI.Card.Unpin" : "SCI.Card.Pin"),
     showCaptain: setting("carouselShowCaptain") === true && !!model.captain,
-    captainName: model.captain?.name ?? "",
+    captainName: model.captainName ?? "",
     broken: moraleVisible ? model.broken : 0,
     brokenLabel: game.i18n.localize("SCI.Tracker.MoraleBroken"),
     previews,
@@ -257,6 +258,20 @@ function cardData(dock, model, members, portraits, { active, expanded, manager, 
       nextLabel: game.i18n.localize("SCI.Carousel.Next"),
     },
   };
+}
+
+/** Keep live controls on an unchanged card. After an edit, restore focus to the equivalent control. */
+export function updateCarouselCardContents(card, markup) {
+  if (cardMarkup.get(card) === markup) return;
+  const focused = card.ownerDocument.activeElement;
+  const control = card.contains(focused) ? focused.closest("button") : null;
+  card.innerHTML = markup;
+  cardMarkup.set(card, markup);
+  if (control) {
+    const step = control.dataset.sciCarouselStep;
+    const selector = step ? `[data-sci-carousel-step="${CSS.escape(step)}"]` : "[data-sci-carousel-pin]";
+    (card.querySelector(selector) ?? card).focus({ preventScroll: true });
+  }
 }
 
 function placeCard(dock, state, container, model, data, { active, expanded, cycling, upNext, order }) {
@@ -276,7 +291,7 @@ function placeCard(dock, state, container, model, data, { active, expanded, cycl
     card.addEventListener("mouseleave", clearAllTokenHighlights);
     state.cards.set(model.groupId, card);
   }
-  card.innerHTML = template(data);
+  updateCarouselCardContents(card, template(data));
   card.classList.toggle("sci-active", active);
   card.classList.toggle("sci-expanded", expanded);
   card.setAttribute("aria-expanded", String(expanded));

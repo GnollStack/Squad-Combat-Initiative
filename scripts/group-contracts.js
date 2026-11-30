@@ -18,6 +18,7 @@ export const GROUP_CONFIG_FIELDS = Object.freeze({
   moraleTrigger: Object.values(MORALE_TRIGGER), mobConfidenceDivisor: "divisor", captainId: "captain",
 });
 export const GROUP_STATE_FIELDS = Object.freeze({
+  nameOrigin: "authored|actor|disposition|absent",
   initiative: "number|null", initiativeTiebreaker: "number|null", startingSize: "integer|null",
   deletedCount: "integer", deletedCombatantIds: "string[]", moralePrompted: "boolean", captainDeathTriggered: "boolean",
   initiativeSource: "computed|manual", initiativeInputs: "string",

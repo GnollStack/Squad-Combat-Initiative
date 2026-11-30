@@ -54,6 +54,42 @@ test("player summaries exclude hidden captains, hidden members, empty groups and
   assert.equal(element.querySelector('[data-sci-action="icon"]'), null);
 });
 
+test("legacy actor squad labels respect viewer aliases, numbered names, hidden members and authored titles", () => {
+  const { doc, app, element } = fixture();
+  const group = doc.getFlag(MID, "groups.a");
+  const member = doc.combatants[0];
+  member.token = { baseActor: { name: "Bone Devil" } };
+  member.hidden = true;
+  let alias;
+  game.modules = new Map([["veiled-names", { api: {
+    squadLabel(_combat, _id, data, members) {
+      return alias ?? (data.nameOrigin === "actor" && members.includes(member) ? "Unknown Squad" : data.name);
+    }
+  } }]]);
+  game.user = { id: "player", isGM: false, role: 1 };
+  for (const name of ["Bone Devil", "Bone Devil 2", "Bone Devil 10"]) {
+    group.name = name;
+    renderSquadCards(app, element);
+    assert.equal(element.querySelector('[data-group-key="a"] .name').textContent, "Unknown Squad");
+    assert.equal(group.name, name);
+    assert.equal(group.nameOrigin, undefined);
+  }
+  group.name = "Bone Devil Patrol";
+  assert.equal(getSquadCardModel(doc, "a").displayName, group.name);
+  group.name = "Bone Devil";
+  alias = "Gate Guards";
+  assert.equal(getSquadCardModel(doc, "a").displayName, alias);
+  alias = undefined;
+  group.nameOrigin = "authored";
+  assert.equal(getSquadCardModel(doc, "a").displayName, group.name);
+  delete group.nameOrigin;
+  game.user.isGM = true;
+  assert.equal(getSquadCardModel(doc, "a").displayName, group.name);
+  game.user.isGM = false;
+  game.modules.clear();
+  assert.equal(getSquadCardModel(doc, "a").displayName, group.name);
+});
+
 test("players see morale totals for permitted members only, and no summary when morale is off", () => {
   const { doc, app, element } = fixture(); game.user = { id: "player", isGM: false, role: 1 };
   doc.combatants[0].hidden = true;
@@ -190,7 +226,7 @@ test("clicking a squad title renames once, trims text and preserves initiative a
   input.value = "  Iron Guard  ";
   input.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
   input.dispatchEvent(new window.Event("blur")); await tick();
-  assert.deepEqual(group, { ...before, name: "Iron Guard" });
+  assert.deepEqual(group, { ...before, name: "Iron Guard", nameOrigin: "authored" });
   assert.deepEqual(doc.turns.map(c => [c.id, c.initiative]), turns);
   assert.equal(doc.writes.filter(write => `flags.${MID}.groups.a.name` in write.changes).length, 1);
   assert.equal(element.querySelector('[data-group-key="a"] .name').textContent, "Iron Guard");

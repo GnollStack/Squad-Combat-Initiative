@@ -397,6 +397,7 @@ export class GroupManager {
 
     await setCombatFlag(combat, `groups.${groupId}`, {
       name: data.name,
+      nameOrigin: "authored",
       initiative: null,
       pinned: data.pinned ?? game.settings.get(MODULE_ID, "defaultGroupPinned"),
       img: groupImg,
@@ -530,7 +531,12 @@ export class GroupManager {
     data = normalizeGroupConfig(data, { combat, groupId });
     if (data.hidden !== undefined && data.hidden !== !!group.hidden) await this._local.toggleGroupVisibility(combat, groupId);
     const updateObj = {};
-    if (data.name !== undefined) updateObj[`flags.${MODULE_ID}.groups.${groupId}.name`] = data.name;
+    if (data.name !== undefined) {
+      updateObj[`flags.${MODULE_ID}.groups.${groupId}.name`] = data.name;
+      if (data.name !== group.name) {
+        updateObj[`flags.${MODULE_ID}.groups.${groupId}.nameOrigin`] = "authored";
+      }
+    }
     if (data.img !== undefined) updateObj[`flags.${MODULE_ID}.groups.${groupId}.img`] = sanitizeImagePath(data.img, "icons/svg/combat.svg");
     if (data.color !== undefined) updateObj[`flags.${MODULE_ID}.groups.${groupId}.color`] = sanitizeColor(data.color, group.color ?? "#ffffff");
     if (data.pinned !== undefined) updateObj[`flags.${MODULE_ID}.groups.${groupId}.pinned`] = data.pinned;

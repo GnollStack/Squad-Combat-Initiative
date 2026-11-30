@@ -1,0 +1,129 @@
+{
+  "name": "tracker-member-controls",
+  "module": "squad-combat-initiative",
+  "clients": [
+    {
+      "as": "gm"
+    }
+  ],
+  "steps": [
+    {
+      "on": "gm",
+      "evaluate": {
+        "code": "// Stages a marked fixture encounter: one squad of args.large members, one of args.small, and args.loners ungrouped.\n// Documents carry the module's fixture prefix and flag, so cleanupFixtures with this runId removes them.\nconst MODULE_ID = \"squad-combat-initiative\";\nconst FIX = \"SCI-MCP-FIXTURE\";\nconst runId = args.runId;\nconst api = game.modules.get(MODULE_ID).api;\nconst scene = canvas.scene;\nconst marker = { runId, action: \"scenario\", fixtureName: `${FIX} ${runId} scenario`, worldId: game.world.id, sceneId: scene.id, createdAt: new Date().toISOString() };\nconst mk = (data) => foundry.utils.mergeObject(data, { flags: { [MODULE_ID]: { diagnosticsFixture: marker } } }, { inplace: false });\nconst saved = {};\nfor (const [key, value] of Object.entries(args.settings ?? {})) { saved[key] = game.settings.get(MODULE_ID, key); await game.settings.set(MODULE_ID, key, value); }\n// Chat messages written during the run (initiative and morale cards) are not fixtures; the teardown removes the new ones.\nconst existingMessages = game.messages.map(m => m.id);\nconst actorSpecs = [[\"Alpha\", 14, 12], [\"Bravo\", 12, 11], [\"Charlie\", 10, 10]];\nconst actors = await Actor.createDocuments(actorSpecs.map(([label, dex, hp]) => mk({ name: `${FIX} ${runId} ${label}`, type: \"npc\", img: \"icons/svg/mystery-man.svg\", system: { abilities: { dex: { value: dex } }, attributes: { hp: { value: hp, max: hp } } } })));\nconst [alpha, bravo, charlie] = actors;\nconst order = [...Array(args.large ?? 5).fill(alpha), ...Array(args.small ?? 2).fill(bravo), ...Array(args.loners ?? 1).fill(charlie)];\nconst grid = scene.grid.size;\nconst ox = scene.dimensions.sceneX + grid * 2, oy = scene.dimensions.sceneY + grid * 2;\nconst tokens = await scene.createEmbeddedDocuments(\"Token\", order.map((actor, i) => mk({ name: actor.name, actorId: actor.id, actorLink: false, x: ox + (i % 6) * grid, y: oy + Math.floor(i / 6) * grid * 2, width: 1, height: 1, disposition: -1, texture: { src: actor.img } })));\ntokens.sort((a, b) => (a.y - b.y) || (a.x - b.x));\nconst previousCombatId = game.combat?.id ?? null;\nconst combat = await game.combats.documentClass.create(mk({ name: `${FIX} ${runId} Combat`, scene: scene.id, active: false }));\nawait combat.createEmbeddedDocuments(\"Combatant\", tokens.map((t, i) => mk({ tokenId: t.id, actorId: t.actorId, sceneId: scene.id, hidden: false, sort: (i + 1) * 100 })));\nawait combat.activate();\nconst members = tokens.map(t => combat.combatants.find(c => c.tokenId === t.id));\nconst group = async (label, squad, color) => {\n  const gid = await api.createGroup(combat, { name: `${FIX} ${runId} ${label}`, img: \"icons/svg/combat.svg\", color, pinned: false, hidden: false }, []);\n  await combat.setFlag(MODULE_ID, `groups.${gid}.diagnosticsFixture`, marker);\n  await api.addCombatantsToGroup(combat, gid, squad.map(m => m.id));\n  return gid;\n};\nconst large = members.slice(0, args.large ?? 5);\nconst small = members.slice(args.large ?? 5, (args.large ?? 5) + (args.small ?? 2));\nconst largeId = await group(\"Large\", large, \"#33aaff\");\nconst smallId = small.length ? await group(\"Small\", small, \"#aa33ff\") : null;\nawait combat.rollNPC({ messageMode: \"gm\" });\nawait api.setGroupInitiative(combat, largeId, 30);\nif (smallId) await api.setGroupInitiative(combat, smallId, 20);\nfor (const loner of members.slice(large.length + small.length)) await loner.update({ initiative: 1 });\nawait combat.startCombat();\nreturn { runId, existingMessages, combatId: combat.id, largeId, smallId, previousCombatId, saved, current: combat.combatant?.id ?? null, memberIds: members.map(m => m.id), largeIds: large.map(m => m.id), tokenIds: tokens.map(t => t.id) };",
+        "timeoutMs": 50000,
+        "args": {
+          "runId": "scenario-tracker",
+          "large": 3,
+          "small": 0,
+          "loners": 1
+        }
+      },
+      "saveAs": "stage"
+    },
+    {
+      "on": "gm",
+      "input": {
+        "actions": [
+          {
+            "type": "click",
+            "target": {
+              "selector": "#sidebar-tabs [data-tab=\"combat\"]"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "on": "gm",
+      "wait": {
+        "op": "element",
+        "selector": "#combat .sci-squad-card.sci-active-group .sci-member-action[data-sci-action=\"captain\"]",
+        "count": {
+          "min": 1
+        },
+        "timeoutMs": 15000
+      }
+    },
+    {
+      "on": "gm",
+      "input": {
+        "actions": [
+          {
+            "type": "hover",
+            "target": {
+              "selector": "#combat .sci-squad-card.sci-active-group .sci-member-action[data-sci-action=\"captain\"]"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "on": "gm",
+      "wait": {
+        "op": "element",
+        "selector": "#tooltip",
+        "text": {
+          "equals": "Captain"
+        },
+        "timeoutMs": 5000
+      }
+    },
+    {
+      "on": "gm",
+      "input": {
+        "actions": [
+          {
+            "type": "drag",
+            "from": {
+              "selector": "#combat .sci-squad-card .group-children li.combatant:last-child img.token-image"
+            },
+            "to": {
+              "selector": "#combat .sci-ungrouped-drop"
+            },
+            "steps": 12
+          }
+        ]
+      }
+    },
+    {
+      "on": "gm",
+      "wait": {
+        "op": "element",
+        "selector": "#combat .sci-squad-card .group-children li.combatant",
+        "count": {
+          "equals": 2
+        },
+        "timeoutMs": 10000
+      }
+    },
+    {
+      "on": "gm",
+      "expect": {
+        "op": "element",
+        "selector": "#combat .sci-squad-card .group-children li.combatant",
+        "count": {
+          "equals": 2
+        }
+      }
+    }
+  ],
+  "cleanup": [
+    {
+      "on": "gm",
+      "evaluate": {
+        "code": "// Restores the settings a run changed and removes this run's fixtures through the module's own cleanup.\nconst MODULE_ID = \"squad-combat-initiative\";\nconst api = game.modules.get(MODULE_ID).api;\nfor (const [key, value] of Object.entries(args.saved ?? {})) await game.settings.set(MODULE_ID, key, value);\nif (args.direction) await game.settings.set(\"combat-tracker-dock\", \"direction\", args.direction);\nif (typeof args.paused === \"boolean\" && game.paused !== args.paused) await game.togglePause(args.paused, { broadcast: true });\nconst result = await api.diagnostics.actions.cleanupFixtures({ confirmMutation: true, runId: args.runId });\nconst existing = new Set(args.existingMessages ?? []);\nconst newMessages = game.messages.filter(m => !existing.has(m.id)).map(m => m.id);\nif (args.existingMessages && newMessages.length) await ChatMessage.deleteDocuments(newMessages);\nif (args.previousCombatId) await game.combats.get(args.previousCombatId)?.activate();\nreturn { success: result?.success ?? null, remaining: result?.remainingFixtures ?? result?.data?.remainingFixtures ?? null, messagesRemoved: newMessages.length };",
+        "timeoutMs": 50000,
+        "args": {
+          "existingMessages": {
+            "$var": "stage.existingMessages"
+          },
+          "runId": "scenario-tracker",
+          "previousCombatId": {
+            "$var": "stage.previousCombatId"
+          }
+        }
+      }
+    }
+  ]
+}

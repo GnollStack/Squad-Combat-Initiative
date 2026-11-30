@@ -37,9 +37,9 @@ export async function autoGroupCombatants(combat, {
   }
   if (!combat) throw new Error("combat is required");
 
-  const source = Array.from(combatants ?? combat.combatants).filter((c) => c?.actor);
+  const source = Array.from(new Set(combatants ?? combat.combatants)).filter(Boolean);
   if (source.some(c => c.parent !== combat)) throw new Error(game.i18n.localize("SCI.Errors.CrossCombatDrop"));
-  const eligible = source.filter(c => !hasNativeGroup(c));
+  const eligible = source.filter(c => c.actor && !hasNativeGroup(c));
   const candidates = includeGrouped
     ? eligible
     : eligible.filter((c) => {
@@ -66,7 +66,7 @@ export async function autoGroupCombatants(combat, {
       groupsCreated: 0,
       groupsDeleted: 0,
       combatantsAssigned: 0,
-      skipped: source.length - candidates.length,
+      skipped: source.length,
       groupIds: [],
     };
   }
@@ -94,6 +94,7 @@ export async function autoGroupCombatants(combat, {
 
     updateData[`flags.${MODULE_ID}.groups.${groupId}`] = {
       name: groupName,
+      nameOrigin: groupBy === "disposition" ? "disposition" : "actor",
       initiative: null,
       pinned: game.settings.get(MODULE_ID, "defaultGroupPinned"),
       img: bucket.img || "icons/svg/combat.svg",
@@ -167,7 +168,7 @@ export async function autoGroupCombatants(combat, {
     groupsCreated: groupIds.length,
     groupsDeleted: deletedOldGroupIds.size,
     combatantsAssigned: combatantUpdates.length,
-    skipped: source.length - candidates.length,
+    skipped: source.length - combatantUpdates.length,
     groupIds,
   };
   log.debug("Auto-grouped combatants", result);

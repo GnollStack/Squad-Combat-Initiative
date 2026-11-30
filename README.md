@@ -100,6 +100,8 @@ Each squad appears as a card in the combat tracker, with its members listed unde
 
 Create custom groups from selected tokens, build empty groups for drag/drop setup, or auto-group combatants by actor or token disposition. Existing groups are skipped unless you choose to regroup them.
 
+With Veiled Names enabled, the tracker and Carousel use each viewer’s squad and captain labels. Older squads whose titles match a current member’s actor name, including numbered duplicates such as **Bone Devil 2**, use the same concealment rule. The GM keeps the saved title. Set a public squad alias in Veiled Names to choose exactly what players see.
+
 | Method | What it does |
 | --- | --- |
 | Add Group | Creates a custom group from selected canvas tokens or an empty group. |
@@ -471,8 +473,8 @@ Each squad takes one spot in the bar until its turn comes around.
 
 | Requirement | Version |
 | --- | --- |
-| Foundry VTT | v14 only, build 14.367 or later; verified on 14.369 |
-| [D&D 5e System](https://github.com/foundryvtt/dnd5e) | 6.0.6 or later; verified on 6.0.6 |
+| Foundry VTT | v14 only, build 14.367 or later; verified on 14.371 |
+| [D&D 5e System](https://github.com/foundryvtt/dnd5e) | 6.0.6 or later; verified on 6.1.2 |
 | [libWrapper](https://github.com/ruipin/fvtt-lib-wrapper) | Required; tested with 1.13.5.1 |
 | [Carousel Combat Tracker](https://foundryvtt.com/packages/combat-tracker-dock) by [TheRipper93](https://foundryvtt.com/creators/theripper93/) | Optional; tested with 5.0.3 |
 
@@ -495,9 +497,9 @@ After updating, reload every connected client.
 
 </div>
 
-**Foundry VTT:** v14 only, build 14.367 or later; verified on **14.369**. Foundry V13 worlds should stay on the final 13.x module release.
+**Foundry VTT:** v14 only, build 14.367 or later; verified on **14.371**. Foundry V13 worlds should stay on the final 13.x module release.
 
-**Game system:** **dnd5e** 6.0.6 or later; verified on **6.0.6**. Worlds on dnd5e 5.x should stay on module version 14.3.0, the last release that supports them.
+**Game system:** **dnd5e** 6.0.6 or later; verified on **6.1.2**. Worlds on dnd5e 5.x should stay on module version 14.3.0, the last release that supports them.
 
 **Required modules:** **libWrapper**, for group ordering and group-aware **Roll All** and **Roll NPCs**. Keep it enabled.
 

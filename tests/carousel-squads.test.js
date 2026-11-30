@@ -1,10 +1,31 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { JSDOM } from "jsdom";
 import { environment } from "./fixtures.js";
 environment();
 const { buildCarouselUnits, orderCarouselUnits, squadWindowStart, memberFade, currentFirstOrder, squadIsExpanded, nextUnitIndex, squadHealth, orientStack, carouselAvailability, registerCarouselSquads } = await import("../scripts/carousel-squads.js");
 
 const ids = units => units.map(unit => unit.groupId ?? unit.members[0].id);
+
+test("unchanged Carousel markup preserves controls and changed markup restores keyboard focus", async () => {
+  const { updateCarouselCardContents } = await import("../scripts/carousel-squads.js");
+  const { document } = new JSDOM('<button id="outside"></button><div tabindex="0"></div>').window;
+  const card = document.querySelector("div");
+  const html = '<button data-sci-carousel-pin>Pin</button>';
+  updateCarouselCardContents(card, html);
+  const button = card.firstChild;
+  button.focus();
+  updateCarouselCardContents(card, html);
+  assert.equal(card.firstChild, button);
+  assert.equal(document.activeElement, button);
+  updateCarouselCardContents(card, html.replace("Pin", "Unpin"));
+  assert.equal(document.activeElement, card.firstChild);
+  updateCarouselCardContents(card, "");
+  assert.equal(document.activeElement, card);
+  document.querySelector("#outside").focus();
+  updateCarouselCardContents(card, html);
+  assert.equal(document.activeElement.id, "outside");
+});
 
 test("units gather a squad at its first member even when its members are not contiguous", () => {
   const squads = { a: "x", b: null, c: "x", d: "y" };
