@@ -267,6 +267,17 @@
   min-height: 14px;
 }
 
+/* Keep the whole form, including Save, reachable when Foundry caps the window height. */
+#sci-carousel-settings > .window-content {
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+}
+
+#sci-carousel-settings > .window-content > * {
+  flex-shrink: 0;
+}
+
 /* Foundry sets labels to the input's height, which spaces wrapped labels far apart in a window this narrow. */
 #sci-carousel-settings .form-group > label {
   line-height: 1.3;
