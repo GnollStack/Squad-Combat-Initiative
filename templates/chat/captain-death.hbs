@@ -1,5 +1,5 @@
-<div style="border: 2px solid {{groupColor}}; border-radius: 8px; overflow: hidden; font-size: 13px;">
-  <div style="padding: 8px 10px; display: flex; align-items: center; gap: 8px; border-bottom: 2px solid {{groupColor}};">
+<div class="sci-chat-card" style="--group-color: {{groupColor}}; overflow: hidden; font-size: 13px;">
+  <div class="sci-chat-heading">
     <img src="{{groupImg}}" width="32" height="32" style="border: none; border-radius: 50%;">
     <div style="flex: 1;">
       <strong style="font-size: 15px; display: block;">{{localize "SCI.Chat.CaptainFallenTitle"}}</strong>
@@ -8,7 +8,7 @@
   </div>
   <div style="padding: 10px;">
     <p style="margin: 0 0 8px;">
-      <i class="fas fa-crown" style="color: gold;"></i> {{{bodyHtml}}}
+      <i class="fas fa-crown" style="color: var(--sci-captain);"></i> {{{bodyHtml}}}
     </p>
   </div>
 </div>

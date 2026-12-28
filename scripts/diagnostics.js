@@ -18,6 +18,7 @@ import {
   sanitizeImagePath,
   visibilitySyncInProgress,
 } from "./shared.js";
+import { normalizeAppearance } from "./card-appearance.js";
 import { DEBUG_LEVELS, HIGHLIGHT_VISIBILITY, VISIBILITY_SYNC_MODE, SQUAD_CARD_DETAIL, PLAYER_MORALE_VISIBILITY } from "./settings.js";
 import { GroupManager, UNGROUPED } from "./group-manager.js";
 import { GROUP_CONFIG_FIELDS, normalizeGroupConfig, hasNativeGroup } from "./group-contracts.js";
@@ -69,6 +70,7 @@ const SETTINGS_KEYS = Object.freeze([
   "moraleMobConfidenceDivisor",
   "moraleEffectDuration",
   "enableLogging",
+  "cardAppearance",
   "groupPresets",
 ]);
 
@@ -85,6 +87,8 @@ const MODULE_ASSETS = Object.freeze([
   "scripts/migrations.js",
   "scripts/native-group-policy.js",
   "scripts/preset-manager.js",
+  "scripts/squad-tools.js",
+  "templates/dialogs/squad-tools.hbs",
   "scripts/squad-card-renderer.js",
   "styles/squad-cards.css",
   "templates/dialogs/assignment.hbs",
@@ -99,6 +103,8 @@ const MODULE_ASSETS = Object.freeze([
   "scripts/group-presets.js",
   "scripts/encounter-squads.js",
   "scripts/carousel-squads.js",
+  "scripts/card-appearance.js",
+  "templates/dialogs/card-appearance.hbs",
   "scripts/carousel-settings.js",
   "scripts/group-context-menu.js",
   "scripts/initiative-ordering.js",
@@ -136,7 +142,7 @@ const pendingClientCollections = new Map();
 
 let socketListenerRegistered = false;
 
-const CLIENT_EVIDENCE_MAX_CHARS = 15000;
+const CLIENT_EVIDENCE_MAX_BYTES = 16000;
 
 /**
  * Attach diagnostics actions to the public module API.
@@ -236,7 +242,7 @@ function getMutationAvailability(args = {}) {
 function getDiagnosticsGates() {
   const debugLevel = getSettingValue("debugLevel");
   return {
-    activeGMUser: !!game.user?.isGM && game.user?.active !== false,
+    activeGMUser: game.user?.isGM === true && game.user.active === true,
     debugLogging: typeof debugLevel === "string" && debugLevel !== DEBUG_LEVELS.OFF,
     enableMcpDiagnostics: getSettingValue("enableMcpDiagnostics") === true,
   };
@@ -563,6 +569,10 @@ async function validateSettings(_args = {}) {
   const errors = [];
   const warnings = [];
 
+  const appearance = normalizeAppearance(settings.cardAppearance);
+  if (Object.keys(appearance).some(key => settings.cardAppearance?.[key] !== appearance[key])) {
+    errors.push(settingIssue("cardAppearance", "invalid-appearance", "Invalid squad card style or color.", settings.cardAppearance));
+  }
   validateBooleanSetting(settings, "autoCollapseGroups", errors);
   validateBooleanSetting(settings, "defaultGroupPinned", errors);
   validateBooleanSetting(settings, "encounterSquads", errors);
@@ -932,9 +942,30 @@ export function summarizeSmokeChecks(tests) {
   return { success: failed === 0, passed: executed.length - failed, failed, skipped: tests.length - executed.length };
 }
 
+// Only an admitted, explicitly identified smoke request emits a completion.
+// The identifier is local to the invocation, including when actions overlap.
+async function correlatedSmoke(runId, execute) {
+  if (runId === undefined) return execute();
+  if (typeof runId !== "string" || !/^[A-Za-z0-9_-]{1,80}$/.test(runId)) {
+    return { action: "runSmokeTests", success: false, status: "fail", errors: ["Invalid smoke run ID."] };
+  }
+  let reply;
+  try {
+    reply = await execute();
+  } catch (error) {
+    reply = { action: "runSmokeTests", success: false, status: "fail", errors: [error?.message ?? String(error)] };
+  }
+  const outcome = !reply.success ? "failed" : reply.status === "inconclusive" ? "inconclusive" : "passed";
+  console.info(MODULE_ID + " | runSmokeTests | " + runId + " | " + outcome);
+  return { ...reply, runId };
+}
+
 async function runSmokeTests(args = {}) {
   assertDiagnosticsAvailable();
+  return correlatedSmoke(args.runId, () => runSmokeChecks(args));
+}
 
+async function runSmokeChecks(args) {
   const beforeCounts = getWorldDocumentCounts(canvas?.scene ?? null);
   const beforeState = getReadOnlyStateSignature();
   const tests = [];
@@ -1336,18 +1367,41 @@ function buildClientEvidence() {
     settings: { ...settings, carouselSquadCards: getSettingValue("carouselSquadCards") },
     moduleState: { combat: combat ? combatState : null, localUi },
   };
-  if (JSON.stringify(evidence).length > CLIENT_EVIDENCE_MAX_CHARS) {
+  // The legacy GM comparison still consumes the full snapshot. The local
+  // evidence API is available to players even with diagnostics disabled.
+  if (combat && !user?.isGM) {
+    const hidden = new Set(combat.groups.filter(g=>g.hidden).map(g=>g.id));
+    const visible = new Set(game.combat.turns.filter(c=>!c.hidden && c.visible !== false
+      && !hidden.has(c.getFlag?.(MODULE_ID,"groupId"))).map(c=>c.id));
+    combatState.turnOrder = combat.turnOrder.filter(id=>visible.has(id));
+    if (!visible.has(combat.currentCombatantId)) {
+      combatState.currentCombatantId = null;
+      combatState.turn = null;
+    } else combatState.turn = combatState.turnOrder.indexOf(combat.currentCombatantId);
+    combatState.groups = combat.groups.filter(g=>!g.hidden).map(g=>{
+      const memberIds = g.memberIds.filter(id=>visible.has(id));
+      return {id:g.id,memberIds,memberCount:memberIds.length};
+    }).filter(g=>g.memberCount);
+  }
+  if (!user?.isGM) {
+    // The dock and expansion cache can outlive a group or even the encounter.
+    const allowed = new Set((combatState.groups ?? []).map(group => group.id));
+    localUi.expandedGroupIds = localUi.expandedGroupIds.filter(id => allowed.has(id));
+    if (localUi.carouselCards) localUi.carouselCards = localUi.carouselCards.filter(card => allowed.has(card.groupId));
+  }
+  const fits = () => new TextEncoder().encode(JSON.stringify({success:true,...evidence})).length <= CLIENT_EVIDENCE_MAX_BYTES;
+  if (combat && !fits()) {
     evidence.moduleState.combat = {
       id: combat.id,
       round: combat.round,
-      turn: combat.turn,
-      currentCombatantId: combat.currentCombatantId,
-      combatants: combat.turnOrder.length,
-      groups: combat.groups.length,
+      turn: combatState.turn,
+      currentCombatantId: combatState.currentCombatantId,
+      combatants: combatState.turnOrder.length,
+      groups: combatState.groups.length,
       truncated: true,
     };
   }
-  return { success: true, ...evidence };
+  return fits() ? { success: true, ...evidence } : { success:false, reason:"Client snapshot too large." };
 }
 
 /** expandStore.load moves a legacy key to its new name, which is a write, so this only reads. */

@@ -216,7 +216,7 @@ export class MoraleManager {
     if (!startingSize || startingSize <= 0) return false;
 
     const living = this.getLivingMembers(combat, groupId);
-    return living.length <= Math.floor(startingSize * (threshold / 100));
+    return living.length > 0 && living.length <= Math.floor(startingSize * (threshold / 100));
   }
 
   /**
@@ -289,6 +289,17 @@ export class MoraleManager {
    * @returns {Promise<Object|null>}
    */
   static async rollMorale(combat, groupId) {
+    return this._rollGroup(combat, groupId, false);
+  }
+
+  static async checkRemaining(combat, groupId, promptId = null) {
+    const group = combat.getFlag(MODULE_ID, "groups." + groupId);
+    if (!group || game.settings.get(MODULE_ID, "moraleEnabled") !== true) return null;
+    if (promptId && group.moralePromptId !== promptId) return null;
+    return this._rollGroup(combat, groupId, true);
+  }
+
+  static async _rollGroup(combat, groupId, remaining) {
     const log = logger.fn("rollMorale");
 
     if (!isGM()) {
@@ -301,6 +312,11 @@ export class MoraleManager {
       return null;
     }
     const params = this._prepareGroupParams(combat, groupId);
+
+    if (remaining) {
+      params.living = params.living.filter(c => !c.getFlag(MODULE_ID, "moraleStatus"));
+      if (!params.living.length) return null;
+    }
 
     // Fearless groups are immune
     if (params.discipline === DISCIPLINE.FEARLESS) {
@@ -887,8 +903,11 @@ export class MoraleManager {
 
     const living = this.getLivingMembers(combat, groupId);
 
-    await this._local.markGroupPrompted(combat, groupId);
+    if (!living.some(c => !c.getFlag(MODULE_ID, "moraleStatus"))) return;
+    const promptId = foundry.utils.randomID();
+    await this._local.markGroupPrompted(combat, groupId, promptId);
     const content = await renderModuleTemplate(TEMPLATES.CHAT_MORALE_PROMPT, {
+      promptId,
       groupColor,
       groupImg,
       groupName,
@@ -1071,9 +1090,12 @@ export class MoraleManager {
       || combat?.getFlag(MODULE_ID, `groups.${groupId}.moralePrompted`) === true;
   }
 
-  static async markGroupPrompted(combat, groupId) {
+  static async markGroupPrompted(combat, groupId, promptId = null) {
     _promptedGroups.add(moraleGateKey(combat, groupId));
-    await setCombatFlag(combat, `groups.${groupId}.moralePrompted`, true);
+    await updateCombatState(combat, {
+      ["flags." + MODULE_ID + ".groups." + groupId + ".moralePrompted"]: true,
+      ["flags." + MODULE_ID + ".groups." + groupId + ".moralePromptId"]: promptId,
+    });
   }
 
   /**
@@ -1083,8 +1105,9 @@ export class MoraleManager {
   static async resetPromptForGroup(combat, groupId) {
     _promptedGroups.delete(moraleGateKey(combat, groupId));
     _captainDeathPrompted.delete(moraleGateKey(combat, groupId));
-    if (combat?.getFlag(MODULE_ID, `groups.${groupId}`)) {
+    if (combat?.getFlag(MODULE_ID, "groups." + groupId)) {
       await updateCombatState(combat, {
+        ["flags." + MODULE_ID + ".groups." + groupId + ".moralePromptId"]: null,
         [`flags.${MODULE_ID}.groups.${groupId}.moralePrompted`]: false,
         [`flags.${MODULE_ID}.groups.${groupId}.captainDeathTriggered`]: false,
       });
@@ -1124,7 +1147,12 @@ export class MoraleManager {
   static async handleCaptainDeath(combat, groupId, captainName) {
     const log = logger.fn("handleCaptainDeath");
 
-    if (this.hasCaptainDeathTriggered(combat, groupId)) return;
+    if (this.hasCaptainDeathTriggered(combat, groupId)) {
+      // A replacement captain still has to leave the role. The squad has
+      // already made its captain-loss check since the last morale reset.
+      if (combat.getFlag(MODULE_ID, 'groups.' + groupId)?.captainId) await this._clearFallenCaptain(combat, groupId);
+      return;
+    }
 
     await this._local.markCaptainDeathTriggered(combat, groupId);
     const groupMeta = combat.getFlag(MODULE_ID, `groups.${groupId}`) ?? {};
@@ -1164,6 +1192,7 @@ export class MoraleManager {
 
 registerCommandOwner("morale", MoraleManager, {
   "rollMorale": "combat",
+  "checkRemaining": "combat",
   "rollMoraleSingle": "combat",
   "rallyMorale": "combat",
   "checkAutoMorale": "combat",

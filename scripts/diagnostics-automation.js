@@ -62,6 +62,10 @@ export async function runAutomation(args = {}, context = {}) {
 
   const validateData = context.validateData;
   const runId = normalizeRunId(args.runId) ?? foundry.utils.randomID(8);
+  // Refuse before entering the cleanup block. An existing run is never
+  // permission to remove its documents, even if the caller reused its ID.
+  const startingFixtures = getFixtureCounts(canvas.scene, args.cleanupBefore === false ? runId : null);
+  if (Object.values(startingFixtures).some(Boolean)) throw Error("Existing SCI fixtures require a separate run-scoped cleanup.");
   const marker = createFixtureMarker(runId, "runAutomation");
   const scene = canvas.scene;
   const cleanupAfter = args.cleanupAfter !== false;
@@ -71,6 +75,12 @@ export async function runAutomation(args = {}, context = {}) {
   const previousDnd5eSettings = captureSettings(DND5E_RECORDED_SETTING_KEYS, "dnd5e");
   const beforeCounts = getWorldDocumentCounts(scene);
   const steps = [];
+  const clock = game.time.worldTime;
+  if (!Number.isFinite(clock)) throw Error("World time unavailable.");
+  const settings = fixtureSettings(game.settings);
+  const setFixtureSetting = settings.set;
+  const view = captureFixtureView();
+  let clockHook = null;
   const state = {
     runId,
     marker,
@@ -81,6 +91,7 @@ export async function runAutomation(args = {}, context = {}) {
     combatants: [],
     groups: [],
     clientAcceptance: null,
+    earlierComparisons: [],
   };
 
   let chatHook = null;
@@ -91,13 +102,18 @@ export async function runAutomation(args = {}, context = {}) {
 
   try {
     chatHook = installFixtureChatMarker(marker);
+    // Real turn changes still drive combat durations. Advancing and later rewinding
+    // the shared clock would change unrelated effects and dark-adaptation flags.
+    clockHook = Hooks.on("preUpdateCombat", (combat, changes, options, userId) => {
+      isolateFixtureClock(combat, options, userId, marker);
+    });
 
     if (cleanupBefore) {
-      cleanupBeforeResult = await cleanupFixturesInternal({ scene, runId: null });
+      cleanupBeforeResult = {success:true, runId, remainingFixtures:startingFixtures, checkedOnly:true};
     }
 
     await runAutomationStep(steps, "configure automation settings", async () => {
-      await applyAutomationSettings();
+      await applyAutomationSettings(setFixtureSetting);
       return { settings: captureSettings(MUTATION_SETTING_KEYS) };
     });
 
@@ -202,7 +218,7 @@ export async function runAutomation(args = {}, context = {}) {
         [VISIBILITY_SYNC_MODE.TRACKER_ONLY, false],
         [VISIBILITY_SYNC_MODE.NONE, false],
       ]) {
-        await game.settings.set(MODULE_ID, "visibilitySyncMode", mode);
+        await setFixtureSetting(MODULE_ID, "visibilitySyncMode", mode);
         const before = getGroupTokenHiddenStates(state.scene, state.combat, groupId);
         assertTokenHiddenStates(before, false, `Fixture tokens should be visible before ${mode} visibility toggle.`);
 
@@ -218,7 +234,7 @@ export async function runAutomation(args = {}, context = {}) {
 
         results.push({ mode, tokenSyncExpected: expectTokenSync, hiddenResult: hidden, visibleResult: visible });
       }
-      await game.settings.set(MODULE_ID, "visibilitySyncMode", VISIBILITY_SYNC_MODE.BIDIRECTIONAL);
+      await setFixtureSetting(MODULE_ID, "visibilitySyncMode", VISIBILITY_SYNC_MODE.BIDIRECTIONAL);
       return { groupId, results };
     });
 
@@ -385,8 +401,8 @@ export async function runAutomation(args = {}, context = {}) {
         };
         const snapshot = () => ({ sameA: rollsOf(sameA), sameB: rollsOf(sameB), mixed: rollsOf(mixed) });
 
-        await game.settings.set("dnd5e", "initiativeScore", "none");
-        await game.settings.set("dnd5e", "initiativeGroupRoll", true);
+        await setFixtureSetting("dnd5e", "initiativeScore", "none");
+        await setFixtureSetting("dnd5e", "initiativeGroupRoll", true);
 
         await rollNative();
         const derivedA = rollsOf(sameA);
@@ -410,7 +426,7 @@ export async function runAutomation(args = {}, context = {}) {
         assertAggregates("squad roll, group roll on");
         const squadOn = snapshot();
 
-        await game.settings.set("dnd5e", "initiativeGroupRoll", false);
+        await setFixtureSetting("dnd5e", "initiativeGroupRoll", false);
 
         await rollNative();
         assertRolledPerMember("native roll, group roll off");
@@ -424,7 +440,7 @@ export async function runAutomation(args = {}, context = {}) {
 
         return { nativeOn, loneOn, squadOn, nativeOff, squadOff };
       } finally {
-        for (const [key, value] of Object.entries(previous)) await game.settings.set("dnd5e", key, value);
+        for (const [key, value] of Object.entries(previous)) await setFixtureSetting("dnd5e", key, value);
         await combat.delete();
         await scene.deleteEmbeddedDocuments("Token", tokens.map((token) => token.id));
         await state.combat.activate();
@@ -517,9 +533,9 @@ export async function runAutomation(args = {}, context = {}) {
         const encounter = { name: fixtureName(runId, "Encounter"), img: "icons/svg/skull.svg" };
 
         assertAutomationCondition(await onEncounterPlaced(encounter, tokens, { combatBehavior: "none" }) === null, "A placement outside combat created a squad.");
-        await game.settings.set(MODULE_ID, "encounterSquads", false);
+        await setFixtureSetting(MODULE_ID, "encounterSquads", false);
         assertAutomationCondition(await onEncounterPlaced(encounter, tokens, { combatBehavior: "createCombatants" }) === null, "The disabled setting still created a squad.");
-        await game.settings.set(MODULE_ID, "encounterSquads", true);
+        await setFixtureSetting(MODULE_ID, "encounterSquads", true);
 
         await combat.rollNPC({ messageMode: "gm" });
         const groupId = await onEncounterPlaced(encounter, tokens, { combatBehavior: "rollInitiative" });
@@ -589,16 +605,16 @@ export async function runAutomation(args = {}, context = {}) {
       const savedPosition = savedDockPosition();
       let fitted = false;
       try {
-        await game.settings.set(MODULE_ID, "carouselExpandDirection", "along");
-        await game.settings.set(MODULE_ID, "carouselMemberOrder", "turn");
-        await game.settings.set(MODULE_ID, "carouselFadeEdges", true);
-        await game.settings.set(MODULE_ID, "carouselShowHealth", true);
-        await game.settings.set(MODULE_ID, "carouselShowNext", true);
-        await game.settings.set(MODULE_ID, "carouselDimDefeated", true);
-        await game.settings.set(MODULE_ID, "carouselCollapse", "all");
-        await game.settings.set(MODULE_ID, "carouselMembersShown", 3);
-        await game.settings.set(MODULE_ID, "carouselPreviewCount", 2);
-        await game.settings.set(MODULE_ID, "carouselDefeated", "dim");
+        await setFixtureSetting(MODULE_ID, "carouselExpandDirection", "along");
+        await setFixtureSetting(MODULE_ID, "carouselMemberOrder", "turn");
+        await setFixtureSetting(MODULE_ID, "carouselFadeEdges", true);
+        await setFixtureSetting(MODULE_ID, "carouselShowHealth", true);
+        await setFixtureSetting(MODULE_ID, "carouselShowNext", true);
+        await setFixtureSetting(MODULE_ID, "carouselDimDefeated", true);
+        await setFixtureSetting(MODULE_ID, "carouselCollapse", "all");
+        await setFixtureSetting(MODULE_ID, "carouselMembersShown", 3);
+        await setFixtureSetting(MODULE_ID, "carouselPreviewCount", 2);
+        await setFixtureSetting(MODULE_ID, "carouselDefeated", "dim");
         await combat.activate();
         await waitForCondition(() => ui.combatDock?.combat === combat && ui.combatDock.element?.querySelector("#combatants .combatant-portrait"), 5000);
         const dock = ui.combatDock;
@@ -621,11 +637,11 @@ export async function runAutomation(args = {}, context = {}) {
         // Carousel animates removed elements with temporary .flip-ghost clones.
         const cards = () => [...list.querySelectorAll(".sci-carousel-squad:not(.flip-ghost)")].map((card) => card.dataset.groupKey);
 
-        await game.settings.set(MODULE_ID, "carouselSquadCards", false);
+        await setFixtureSetting(MODULE_ID, "carouselSquadCards", false);
         await settle();
         assertAutomationCondition(!cards().length && shown(large).length === 5, "Squad cards appeared while the setting was off.", { cards: cards(), shown: shown(large) });
 
-        await game.settings.set(MODULE_ID, "carouselSquadCards", true);
+        await setFixtureSetting(MODULE_ID, "carouselSquadCards", true);
         await settle();
         assertAutomationCondition(cards().length === 2, "Each squad did not get one card.", { cards: cards() });
         assertAutomationCondition(!shown(large).length && !shown(small).length && shown([loner]).length === 1, "Squads were not collapsed before combat started, or an ungrouped portrait was hidden.", { large: shown(large), small: shown(small) });
@@ -657,10 +673,10 @@ export async function runAutomation(args = {}, context = {}) {
         assertAutomationCondition(edges.length === 1 && edges[0].classList.contains("sci-fade-end"), "The hidden side of the list did not fade.", { edges: edges.map((element) => element.className), shown: shown(large), current: combat.combatant.id });
         assertAutomationCondition(!portrait(combat.combatant).className.includes("sci-fade"), "The current member faded.");
         assertAutomationCondition(!edges[0].matches(":hover") && (getComputedStyle(edges[0]).maskImage ?? "none") !== "none", "The edge member has no fade mask.", { mask: getComputedStyle(edges[0]).maskImage });
-        await game.settings.set(MODULE_ID, "carouselFadeEdges", false);
+        await setFixtureSetting(MODULE_ID, "carouselFadeEdges", false);
         await settle();
         assertAutomationCondition(!fadedAtEdge().length, "Edges faded with the setting off.");
-        await game.settings.set(MODULE_ID, "carouselFadeEdges", true);
+        await setFixtureSetting(MODULE_ID, "carouselFadeEdges", true);
         await settle();
 
         const ordered = [...list.children].filter((element) => getComputedStyle(element).display !== "none" && !element.classList.contains("separator") && !element.classList.contains("flip-ghost"))
@@ -677,7 +693,7 @@ export async function runAutomation(args = {}, context = {}) {
         const combatTurn = combat.turn;
         assertAutomationCondition(combat.turn === combatTurn && before === shown(large).join(), "Scrolling changed the combat.");
 
-        await game.settings.set(MODULE_ID, "carouselExpandDirection", "cycle");
+        await setFixtureSetting(MODULE_ID, "carouselExpandDirection", "cycle");
         await settle();
         const cycleCard = list.querySelector(`.sci-carousel-squad[data-group-key="${largeId}"]:not(.flip-ghost)`);
         const cycleStart = shown(large);
@@ -696,7 +712,7 @@ export async function runAutomation(args = {}, context = {}) {
         cycleControl.click();
         await settle();
         assertAutomationCondition(shown(large)[0] !== cycleWheel[0], "The card's arrow did not cycle the squad.", { before: cycleWheel, after: shown(large) });
-        await game.settings.set(MODULE_ID, "carouselExpandDirection", "along");
+        await setFixtureSetting(MODULE_ID, "carouselExpandDirection", "along");
         await settle();
 
         let stackDetails = { skipped: "the carousel is vertical in this world" };
@@ -705,7 +721,7 @@ export async function runAutomation(args = {}, context = {}) {
           await waitForShownDock(dock);
           const dockRect = fitFloatingDock(dock);
           fitted = dockRect !== null;
-          await game.settings.set(MODULE_ID, "carouselExpandDirection", "away");
+          await setFixtureSetting(MODULE_ID, "carouselExpandDirection", "away");
           await settle();
           // Carousel's animations stall in a background tab. Its intro clears an inline transform when it
           // finishes, so end them and let that run before measuring final positions.
@@ -765,8 +781,8 @@ export async function runAutomation(args = {}, context = {}) {
           stackDetails = { direction: below ? "down" : "up", members: stack.length, introRunning: introRunning || null };
 
           // Current member first: the current member leads and whoever just acted moves to the far end.
-          await game.settings.set(MODULE_ID, "carouselMemberOrder", "current");
-          await game.settings.set(MODULE_ID, "carouselMembersShown", 5);
+          await setFixtureSetting(MODULE_ID, "carouselMemberOrder", "current");
+          await setFixtureSetting(MODULE_ID, "carouselMembersShown", 5);
           await settle();
           const displayOrder = () => {
             finishAnimations(list);
@@ -783,9 +799,9 @@ export async function runAutomation(args = {}, context = {}) {
           assertAutomationCondition(secondOrder[0] === combat.combatant.id && secondOrder[0] !== actedBefore, "The next member did not move to the front.", { secondOrder, current: combat.combatant.id });
           if (secondOrder.length === large.length) assertAutomationCondition(secondOrder.at(-1) === actedBefore, "The member who acted did not move to the far end.", { secondOrder, actedBefore });
           stackDetails.currentFirst = { firstOrder: firstOrder.length, moved: secondOrder.at(-1) === actedBefore };
-          await game.settings.set(MODULE_ID, "carouselMemberOrder", "turn");
-          await game.settings.set(MODULE_ID, "carouselMembersShown", 3);
-          await game.settings.set(MODULE_ID, "carouselExpandDirection", "along");
+          await setFixtureSetting(MODULE_ID, "carouselMemberOrder", "turn");
+          await setFixtureSetting(MODULE_ID, "carouselMembersShown", 3);
+          await setFixtureSetting(MODULE_ID, "carouselExpandDirection", "along");
           await settle();
           assertAutomationCondition(shown(large).every((id) => getComputedStyle(portrait(combat.combatants.get(id))).position !== "fixed"), "Members stayed stacked after returning to the bar.");
         }
@@ -835,18 +851,18 @@ export async function runAutomation(args = {}, context = {}) {
         await settle();
         assertAutomationCondition(combat.combatant.id === loner.id && !shown(large).length, "A click outlived the turn moving to another squad.", { current: combat.combatant.id, shown: shown(large) });
 
-        await game.settings.set(MODULE_ID, "carouselCollapse", "hostile");
+        await setFixtureSetting(MODULE_ID, "carouselCollapse", "hostile");
         await large[0].token.update({ disposition: CONST.TOKEN_DISPOSITIONS.FRIENDLY });
         for (const member of large.slice(1)) await member.token.update({ disposition: CONST.TOKEN_DISPOSITIONS.FRIENDLY });
         await settle();
         assertAutomationCondition(shown(large).length === 3, "A friendly squad did not stay expanded with that setting.", { shown: shown(large) });
-        await game.settings.set(MODULE_ID, "carouselCollapse", "all");
+        await setFixtureSetting(MODULE_ID, "carouselCollapse", "all");
         await settle();
         assertAutomationCondition(!shown(large).length, "A friendly squad did not collapse by default.");
 
         // The ungrouped member is acting, and turn order wraps back around to the large squad.
         assertAutomationCondition(cardOf(largeId).classList.contains("sci-next") && !cardOf(smallId).classList.contains("sci-next"), "The up-next highlight did not wrap around the round.", { large: cardOf(largeId).className, small: cardOf(smallId).className });
-        await game.settings.set(MODULE_ID, "carouselShowNext", false);
+        await setFixtureSetting(MODULE_ID, "carouselShowNext", false);
         await settle();
         assertAutomationCondition(!list.querySelector(".sci-carousel-squad.sci-next:not(.flip-ghost)"), "The up-next highlight ignored its setting.");
 
@@ -861,28 +877,34 @@ export async function runAutomation(args = {}, context = {}) {
         const totalValue = large.reduce((sum, member) => sum + hpOf(member).value, 0);
         const expectedWidth = `${Math.round(totalValue / totalMax * 100)}%`;
         assertAutomationCondition(healthBar(largeId)?.querySelector("span").style.width === expectedWidth, "An unlinked member's damage did not update the squad's bar.", { width: healthBar(largeId)?.querySelector("span").style.width, expectedWidth });
-        await game.settings.set(MODULE_ID, "carouselShowHealth", false);
+        await setFixtureSetting(MODULE_ID, "carouselShowHealth", false);
         await settle();
         assertAutomationCondition(!healthBar(largeId), "The health bar ignored its setting.");
-        await game.settings.set(MODULE_ID, "carouselShowHealth", true);
+        await setFixtureSetting(MODULE_ID, "carouselShowHealth", true);
 
         assertAutomationCondition(!cardOf(largeId).classList.contains("sci-defeated"), "A partly down squad was marked defeated.");
         for (const member of small) await member.actor.update({ "system.attributes.hp.value": 0 });
         await waitForMutations(combat);
         await settle();
         assertAutomationCondition(cardOf(smallId).classList.contains("sci-defeated") && getComputedStyle(cardOf(smallId)).filter !== "none", "A squad with every member down did not dim.", { card: cardOf(smallId).className });
-        await game.settings.set(MODULE_ID, "carouselDimDefeated", false);
-        await settle();
-        assertAutomationCondition(!cardOf(smallId).classList.contains("sci-defeated"), "Dimming ignored its setting.");
+        await setFixtureSetting(MODULE_ID, "carouselDimDefeated", false);
+        const undimmed = () => {
+          const card = cardOf(smallId);
+          return !!card && !card.classList.contains("sci-defeated") && getComputedStyle(card).filter === "none";
+        };
+        await waitForCondition(undimmed);
+        assertAutomationCondition(undimmed(), "Dimming ignored its setting.", {
+          stored: game.settings.get(MODULE_ID, "carouselDimDefeated"), classes: cardOf(smallId)?.className,
+        });
         for (const member of [...large, ...small]) await member.actor.update({ "system.attributes.hp.value": startingHp.get(member.id) });
         await waitForMutations(combat);
 
-        await game.settings.set(MODULE_ID, "carouselSquadCards", false);
+        await setFixtureSetting(MODULE_ID, "carouselSquadCards", false);
         await settle();
         assertAutomationCondition(!cards().length && !list.querySelector(".sci-carousel-nudge:not(.flip-ghost), .sci-carousel-member:not(.flip-ghost), .sci-carousel-collapsed:not(.flip-ghost)") && shown(large).length === 5, "Turning squad cards off left the layout behind.", { cards: cards(), shown: shown(large), leftovers: [...list.querySelectorAll(".sci-carousel-nudge:not(.flip-ghost), .sci-carousel-member:not(.flip-ghost), .sci-carousel-collapsed:not(.flip-ghost)")].map((element) => element.className), portraits: large.map((member) => portrait(member)?.className ?? "missing") });
         return { firstWindow, scrolled, turnsWalked, cards: 2, stack: stackDetails };
       } finally {
-        await game.settings.set(MODULE_ID, "carouselSquadCards", false);
+        await setFixtureSetting(MODULE_ID, "carouselSquadCards", false);
         await combat.delete();
         await scene.deleteEmbeddedDocuments("Token", tokens.map((token) => token.id));
         await state.combat.activate();
@@ -899,11 +921,11 @@ export async function runAutomation(args = {}, context = {}) {
       const tokens = await createFixtureTokens(scene, [alpha, alpha, bravo, bravo, charlie], marker);
       const combat = await createFixtureCombat(scene, tokens, marker);
       try {
-        await game.settings.set(MODULE_ID, "carouselExpandDirection", "along");
-        await game.settings.set(MODULE_ID, "carouselCollapse", "all");
-        await game.settings.set(MODULE_ID, "carouselShowHealth", true);
-        await game.settings.set(MODULE_ID, "carouselShowNext", true);
-        await game.settings.set(MODULE_ID, "carouselSquadCards", true);
+        await setFixtureSetting(MODULE_ID, "carouselExpandDirection", "along");
+        await setFixtureSetting(MODULE_ID, "carouselCollapse", "all");
+        await setFixtureSetting(MODULE_ID, "carouselShowHealth", true);
+        await setFixtureSetting(MODULE_ID, "carouselShowNext", true);
+        await setFixtureSetting(MODULE_ID, "carouselSquadCards", true);
         await combat.activate();
         await waitForCondition(() => ui.combatDock?.combat === combat && ui.combatDock.element?.querySelector("#combatants .combatant-portrait"), 5000);
         const members = tokens.map((token) => combat.combatants.find((combatant) => combatant.tokenId === token.id));
@@ -943,7 +965,7 @@ export async function runAutomation(args = {}, context = {}) {
         canvas.tokens.releaseAll();
 
         // Hover highlights follow the same rule as the tracker.
-        await game.settings.set(MODULE_ID, "groupTokenHighlight", "gm");
+        await setFixtureSetting(MODULE_ID, "groupTokenHighlight", "gm");
         cardOf(openId).dispatchEvent(new MouseEvent("mouseenter"));
         const lit = tokens.slice(0, 2).map((token) => !!token.object?._sciGroupHighlight);
         cardOf(openId).dispatchEvent(new MouseEvent("mouseleave"));
@@ -953,6 +975,7 @@ export async function runAutomation(args = {}, context = {}) {
         const collect = context.collectClientDiagnostics;
         const viewOf = (result, test) => (result?.clientSnapshots ?? []).find((snapshot) => test(snapshot.user))?.localUi?.carouselCards;
         const clients = await collect({ includeDom: true, expectedNonGMClients: 1, expectedGMClients: 2 });
+        state.earlierComparisons.push(comparisonSummary("before pin", clients, true));
         const player = viewOf(clients, (user) => !user.isGM);
         const assistant = viewOf(clients, (user) => user.isGM);
         const coverage = { player: player ? "checked" : "no player client connected", assistant: assistant ? "checked" : "no Assistant client connected" };
@@ -973,6 +996,7 @@ export async function runAutomation(args = {}, context = {}) {
         cardOf(openId).click();
         await settleFixture(combat);
         const afterPin = await collect({ includeDom: true, expectedNonGMClients: 1, expectedGMClients: 2 });
+        state.earlierComparisons.push(comparisonSummary("after pin", afterPin, true));
         const assistantAfter = viewOf(afterPin, (user) => user.isGM);
         const playerAfter = viewOf(afterPin, (user) => !user.isGM);
         if (assistantAfter) {
@@ -984,7 +1008,7 @@ export async function runAutomation(args = {}, context = {}) {
         return { menuLabels, selected: selected.length, coverage };
       } finally {
         canvas.tokens.releaseAll();
-        await game.settings.set(MODULE_ID, "carouselSquadCards", false);
+        await setFixtureSetting(MODULE_ID, "carouselSquadCards", false);
         await combat.delete();
         await scene.deleteEmbeddedDocuments("Token", tokens.map((token) => token.id));
         await state.combat.activate();
@@ -1001,10 +1025,10 @@ export async function runAutomation(args = {}, context = {}) {
       const combat = await createFixtureCombat(scene, tokens, marker);
       const results = [];
       try {
-        await game.settings.set(MODULE_ID, "carouselExpandDirection", "along");
-        await game.settings.set(MODULE_ID, "carouselCollapse", "all");
-        await game.settings.set(MODULE_ID, "carouselMembersShown", 3);
-        await game.settings.set(MODULE_ID, "carouselSquadCards", true);
+        await setFixtureSetting(MODULE_ID, "carouselExpandDirection", "along");
+        await setFixtureSetting(MODULE_ID, "carouselCollapse", "all");
+        await setFixtureSetting(MODULE_ID, "carouselMembersShown", 3);
+        await setFixtureSetting(MODULE_ID, "carouselSquadCards", true);
         await combat.activate();
         const members = tokens.map((token) => combat.combatants.find((combatant) => combatant.tokenId === token.id));
         const groupId = await GroupManager.createGroup(combat, { name: fixtureName(runId, "Layouts"), img: "icons/svg/combat.svg", color: "#33aaff", pinned: false, hidden: false }, []);
@@ -1022,9 +1046,9 @@ export async function runAutomation(args = {}, context = {}) {
           { label: "docked, basic", direction: "rowDocked", carouselStyle: 2 },
         ];
         for (const layout of layouts) {
-          await game.settings.set(carouselId, "carouselStyle", layout.carouselStyle);
-          await game.settings.set(carouselId, "direction", layout.direction);
-          await game.settings.set(MODULE_ID, "carouselExpandDirection", "along");
+          await setFixtureSetting(carouselId, "carouselStyle", layout.carouselStyle);
+          await setFixtureSetting(carouselId, "direction", layout.direction);
+          await setFixtureSetting(MODULE_ID, "carouselExpandDirection", "along");
           await settleFixture(combat);
           // Changing direction closes the carousel and builds a new one, so wait for the result rather than a time.
           const currentList = () => (ui.combatDock?.combat === combat ? ui.combatDock.element?.querySelector("#combatants") : null);
@@ -1045,7 +1069,7 @@ export async function runAutomation(args = {}, context = {}) {
           assertAutomationCondition(card?.classList.contains("sci-expanded") && shown(members.slice(0, 4)).length === 3, "The active squad did not expand in this layout.", { layout, card: card?.className ?? null, shown: shown(members.slice(0, 4)).length, portraits: members.slice(0, 4).map((member) => portrait(member)?.className ?? "missing"), failed: !!list.querySelector(".sci-carousel-squad") });
           assertAutomationCondition(shown(members.slice(4)).length === 2, "An ungrouped portrait was hidden in this layout.", { layout });
 
-          await game.settings.set(MODULE_ID, "carouselExpandDirection", "away");
+          await setFixtureSetting(MODULE_ID, "carouselExpandDirection", "away");
           await settleFixture(combat);
           finishAnimations(document.body);
           await settleFixture(combat);
@@ -1062,10 +1086,10 @@ export async function runAutomation(args = {}, context = {}) {
         }
         return { results };
       } finally {
-        await game.settings.set(MODULE_ID, "carouselExpandDirection", "along");
-        await game.settings.set(MODULE_ID, "carouselSquadCards", false);
-        await game.settings.set(carouselId, "carouselStyle", previous.carouselStyle);
-        await game.settings.set(carouselId, "direction", previous.direction);
+        await setFixtureSetting(MODULE_ID, "carouselExpandDirection", "along");
+        await setFixtureSetting(MODULE_ID, "carouselSquadCards", false);
+        await setFixtureSetting(carouselId, "carouselStyle", previous.carouselStyle);
+        await setFixtureSetting(carouselId, "direction", previous.direction);
         await combat.delete();
         await scene.deleteEmbeddedDocuments("Token", tokens.map((token) => token.id));
         await state.combat.activate();
@@ -1099,10 +1123,15 @@ export async function runAutomation(args = {}, context = {}) {
         const target = game.settings.get(MODULE_ID, "carouselMembersShown") === 7 ? 8 : 7;
         form.querySelector("input[name='carouselMembersShown']").value = target;
         form.querySelector("select[name='carouselExpandDirection']").value = "cycle";
-        await app.submit();
+        try {
+          await settings.submit(MODULE_ID, {
+            carouselMembersShown: target, carouselExpandDirection: "cycle",
+          }, () => app.submit());
+        } finally {
+          await app.close();
+        }
         saved = { membersShown: game.settings.get(MODULE_ID, "carouselMembersShown"), direction: game.settings.get(MODULE_ID, "carouselExpandDirection") };
         assertAutomationCondition(saved.membersShown === target && saved.direction === "cycle", "The window did not save its values.", { saved, target });
-        await app.close();
         const enabled = await openSettingsButton();
         assertAutomationCondition(enabled.found && !enabled.disabled, "The settings button is greyed out while Carousel is available.", enabled);
       }
@@ -1141,7 +1170,7 @@ export async function runAutomation(args = {}, context = {}) {
       try {
         await combat.activate();
         await tokens[2].actor.update({ "system.traits.important": true });
-        await game.settings.set(MODULE_ID, "encounterSquads", true);
+        await setFixtureSetting(MODULE_ID, "encounterSquads", true);
         const groupsBefore = () => Object.keys(combat.getFlag(MODULE_ID, "groups") ?? {}).length;
 
         const none = await encounter.system.placeMembers({ combatBehavior: "none" });
@@ -1161,7 +1190,7 @@ export async function runAutomation(args = {}, context = {}) {
         const rolls = members.map((member) => member.initiative);
         assertAutomationCondition(group.initiative === calculateGroupInitiative(rolls, group.initiativeMode), "The already rolled members did not produce an aggregate.", { rolls, initiative: group.initiative });
 
-        await game.settings.set(MODULE_ID, "encounterSquads", false);
+        await setFixtureSetting(MODULE_ID, "encounterSquads", false);
         placed = await createFixtureTokens(scene, [bravo], marker);
         await encounter.system.placeMembers({ combatBehavior: "createCombatants" });
         await waitForMutations(combat);
@@ -1170,7 +1199,7 @@ export async function runAutomation(args = {}, context = {}) {
       } finally {
         if (placement) Object.defineProperty(template, "placeMembers", placement);
         else delete template.placeMembers;
-        await game.settings.set(MODULE_ID, "encounterSquads", true);
+        await setFixtureSetting(MODULE_ID, "encounterSquads", true);
         await combat.delete();
         const fixtureTokens = [...new Set([...tokens, ...placed])];
         await scene.deleteEmbeddedDocuments("Token", fixtureTokens.map((token) => token.id));
@@ -1195,8 +1224,9 @@ export async function runAutomation(args = {}, context = {}) {
       assertAutomationCondition(rows.every(row => root.contains(row)), "Card rendering replaced native member rows.");
       await GroupManager.skipGroupTurn(state.combat, groupId);
       assertAutomationCondition(state.combat.combatant.getFlag(MODULE_ID, "groupId") !== groupId, "Skip did not leave the active squad.");
-      if (context.collectClientDiagnostics) state.clientAcceptance = await context.collectClientDiagnostics({ includeDom: true, expectedNonGMClients: 1, expectedGMClients: 2 });
-      return { activeId, preservedTurn: true, cardCount: state.groups.length, clientStatus: state.clientAcceptance?.status ?? "not-run" };
+      const tracker = await context.collectClientDiagnostics?.({ includeDom: true, expectedNonGMClients: 1, expectedGMClients: 2 });
+      state.earlierComparisons.push(comparisonSummary("tracker", tracker));
+      return { activeId, preservedTurn: true, cardCount: state.groups.length, clientStatus: tracker?.status ?? "not-run" };
     });
 
     await runAutomationStep(steps, "roll morale rally and clear morale", async () => {
@@ -1219,7 +1249,7 @@ export async function runAutomation(args = {}, context = {}) {
       const actor = target.actor;
       const results = [];
       for (const status of ["frightened", "prone", "fleeing", "none"]) {
-        await game.settings.set(MODULE_ID, "moraleStatusEffect", status);
+        await setFixtureSetting(MODULE_ID, "moraleStatusEffect", status);
         const [unrelated] = await actor.createEmbeddedDocuments("ActiveEffect", [withFixtureFlag({
           name: fixtureName(runId, `Unrelated ${status}`),
           img: "icons/svg/aura.svg",
@@ -1241,14 +1271,14 @@ export async function runAutomation(args = {}, context = {}) {
 
       const fleeingCondition = CONFIG.statusEffects.fleeing;
       assertAutomationCondition(fleeingCondition?.hud !== false && CONFIG.DND5E.conditionTypes.fleeing?.name === game.i18n.localize("SCI.Effect.Fleeing"), "Fleeing is not offered as a localized condition.", { fleeingCondition });
-      await game.settings.set(MODULE_ID, "moraleStatusEffect", "fleeing");
+      await setFixtureSetting(MODULE_ID, "moraleStatusEffect", "fleeing");
       await actor.update({ "system.traits.ci.value": ["fleeing"] });
       await MoraleManager.applyMoraleEffect(target);
       const immuneEffects = actor.effects.filter((effect) => effect.getFlag(MODULE_ID, "moraleEffect")).length;
       const immuneHasStatus = actor.statuses.has("fleeing");
       await MoraleManager.clearMoraleEffect(target);
       await actor.update({ "system.traits.ci.value": [] });
-      await game.settings.set(MODULE_ID, "moraleStatusEffect", "none");
+      await setFixtureSetting(MODULE_ID, "moraleStatusEffect", "none");
       assertAutomationCondition(immuneEffects === 1 && !immuneHasStatus, "A condition-immune actor still gained the Fleeing status.", { immuneEffects, immuneHasStatus });
       return { statuses: results, immuneActorIgnoresFleeing: true };
     });
@@ -1263,7 +1293,7 @@ export async function runAutomation(args = {}, context = {}) {
         const observations = {};
         // Built-in statuses and the custom Fleeing effect build their duration differently.
         for (const status of ["frightened", "fleeing"]) {
-          await game.settings.set(MODULE_ID, "moraleStatusEffect", status);
+          await setFixtureSetting(MODULE_ID, "moraleStatusEffect", status);
           await target.setFlag(MODULE_ID, "moraleStatus", "failed");
           await MoraleManager.applyMoraleEffect(target);
           const effect = actor.effects.find((candidate) => candidate.getFlag(MODULE_ID, "moraleEffect"));
@@ -1312,7 +1342,7 @@ export async function runAutomation(args = {}, context = {}) {
         };
       } finally {
         await MoraleManager.clearMorale(state.combat, groupId);
-        await game.settings.set(MODULE_ID, "moraleStatusEffect", previousStatus);
+        await setFixtureSetting(MODULE_ID, "moraleStatusEffect", previousStatus);
       }
     });
 
@@ -1414,11 +1444,12 @@ export async function runAutomation(args = {}, context = {}) {
   } catch (err) {
     failure = serializeError(err);
   } finally {
+    if (clockHook !== null) Hooks.off("preUpdateCombat", clockHook);
     if (chatHook) Hooks.off("preCreateChatMessage", chatHook);
 
     const restoreErrors = [];
     try {
-      await restoreSettings(previousSettings);
+      await settings.restore();
     } catch (err) {
       restoreErrors.push({ stage: "settings", ...serializeError(err) });
     }
@@ -1427,7 +1458,7 @@ export async function runAutomation(args = {}, context = {}) {
     } catch (err) {
       restoreErrors.push({ stage: "combat", ...serializeError(err) });
     }
-    if (restoreErrors.length) restoreError = restoreErrors;
+
 
     if (cleanupAfter) {
       try {
@@ -1439,32 +1470,40 @@ export async function runAutomation(args = {}, context = {}) {
         };
       }
     }
+    try {
+      await restoreFixtureView(view);
+    } catch (err) {
+      restoreErrors.push({ stage: "view", ...serializeError(err) });
+    }
+    if (game.time.worldTime !== clock) restoreErrors.push({ stage: "worldTime", message: "World time changed. Check other writers before recovery." });
+    if (restoreErrors.length) restoreError = restoreErrors;
   }
 
   const afterCounts = getWorldDocumentCounts(scene);
-  const remainingFixtures = getFixtureCounts(scene);
+  const remainingFixtures = getFixtureCounts(scene,runId);
   const documentCountDelta = getDocumentCountDelta(beforeCounts, afterCounts);
-  const cleanupVerified = !cleanupAfter || Object.values(remainingFixtures).every((count) => count === 0);
+  const cleanupVerified = cleanupAfter && !restoreError && cleanupAfterResult?.success === true && Object.values(remainingFixtures).every((count) => count === 0);
   const restoredSettings = captureSettings(MUTATION_SETTING_KEYS);
   const settingsRestored = settingsMatch(previousSettings, restoredSettings);
   const dnd5eSettingsRestored = settingsMatch(previousDnd5eSettings, captureSettings(DND5E_RECORDED_SETTING_KEYS, "dnd5e"));
   const previousCombatRestored = previousCombatId
     ? game.combat?.id === previousCombatId
     : game.combat?.id !== state.combat?.id;
+  const clientAcceptance = withPriorComparisons(state.clientAcceptance, state.earlierComparisons);
   const failedSteps = steps.filter((step) => !step.pass);
   const success = !failure
     && !restoreError
     && !failedSteps.length
     && cleanupAfterResult?.success !== false
-    && cleanupVerified
+    && (!cleanupAfter || cleanupVerified)
     && settingsRestored
     && dnd5eSettingsRestored
     && previousCombatRestored;
 
   return {
     success,
-    gameplayAcceptancePassed: success && state.clientAcceptance?.status === "passed",
-    clientAcceptance: state.clientAcceptance,
+    gameplayAcceptancePassed: success && cleanupVerified && clientAcceptance.status === "passed",
+    clientAcceptance,
     runId,
     fixturePrefix: FIXTURE_PREFIX,
     dnd5eSettings: previousDnd5eSettings,
@@ -1478,6 +1517,8 @@ export async function runAutomation(args = {}, context = {}) {
     restored: {
       settings: !restoreError && settingsRestored,
       dnd5eSettings: dnd5eSettingsRestored,
+      worldTime: game.time.worldTime === clock,
+      view: !restoreError?.some(error => error.stage === "view"),
       previousCombatId,
       previousCombat: previousCombatRestored,
     },
@@ -1487,11 +1528,35 @@ export async function runAutomation(args = {}, context = {}) {
   };
 }
 
+// Preserve every comparison without retaining three additional sets of private snapshots.
+export function comparisonSummary(name, result, requireCards = false) {
+  const answers = result?.clientSnapshots ?? [];
+  const hasRole = isGM => answers.some(s => s?.user?.isGM === isGM && !s.error
+    && (!requireCards || Array.isArray(s.localUi?.carouselCards)));
+  const assistant = hasRole(true);
+  const player = hasRole(false);
+  const missing = result?.missingClients?.length ?? 0;
+  const status = result?.status === "failed" ? "failed"
+    : result?.status === "passed" && player && assistant && !missing ? "passed" : "inconclusive";
+  return { name, status, player, assistant, missing };
+}
+
+export function withPriorComparisons(final, earlier) {
+  const latest = comparisonSummary("large tied squads", final);
+  const stages = [...earlier, latest];
+  const status = stages.some(s => s.status === "failed") ? "failed"
+    : stages.every(s => s.status === "passed") ? "passed" : "inconclusive";
+  const assertions = [...(final?.assertions ?? []), ...stages.map(({ name, status, ...details }) =>
+    ({ name: "client comparison: " + name, status, details }))];
+  return { ...final, status, success: status === "passed", assertions, stages };
+}
+
 export async function cleanupFixtures(args = {}) {
   assertActiveSceneReady();
 
   const scene = canvas?.scene ?? null;
   const runId = normalizeRunId(args.runId);
+  if (!runId) throw Error("Cleanup requires an exact runId.");
   return cleanupFixturesInternal({ scene, runId });
 }
 
@@ -1640,9 +1705,9 @@ function assertTokenHiddenStates(states, expectedHidden, message) {
 }
 
 function normalizeRunId(value) {
-  if (value === undefined || value === null || value === "") return null;
-  const runId = String(value).trim();
-  if (!ID_PATTERN.test(runId)) {
+  if (value === undefined) return null;
+  const runId = value;
+  if (typeof runId !== "string" || !ID_PATTERN.test(runId)) {
     throw new Error("runId contains unsupported characters.");
   }
   return runId;
@@ -1689,7 +1754,7 @@ function captureSettings(keys, namespace = MODULE_ID) {
   return settings;
 }
 
-async function applyAutomationSettings() {
+async function applyAutomationSettings(setFixtureSetting) {
   const updates = {
     autoCollapseGroups: true,
     defaultGroupPinned: false,
@@ -1703,15 +1768,116 @@ async function applyAutomationSettings() {
   };
 
   for (const [key, value] of Object.entries(updates)) {
-    await game.settings.set(MODULE_ID, key, value);
+    await setFixtureSetting(MODULE_ID, key, value);
   }
 }
 
-async function restoreSettings(snapshot) {
-  for (const [key, value] of Object.entries(snapshot)) {
-    if (value && typeof value === "object" && "error" in value) continue;
-    await game.settings.set(MODULE_ID, key, value);
+export function isolateFixtureClock(combat, options, userId, marker) {
+  const stored = getFixtureMarker(combat);
+  if (!marker?.runId || !marker.createdAt || !game.user?.id || userId !== game.user.id
+    || marker.action !== "runAutomation" || stored?.createdAt !== marker.createdAt
+    || stored.action !== marker.action || combat.scene?.id !== marker.sceneId
+    || !isFixtureDocument(combat, marker.runId, marker.sceneId)) return;
+  if (Number.isFinite(options?.worldTime?.delta)) options.worldTime = { ...options.worldTime, delta: 0 };
+}
+
+// Each automation writes only primitive world settings. A default value returned by
+// Foundry may be backed by a transient Setting with no ID. Preserve that distinction.
+export function fixtureSettings(settings) {
+  const writes = new Map();
+  function read(namespace, key) {
+    const doc = settings.get(namespace, key, { document: true });
+    if (doc?.key !== namespace + "." + key || doc.user != null || !["string", "boolean", "number"].includes(typeof doc.value)
+      || settings.settings.get(doc.key)?.scope !== "world") throw Error("Unexpected fixture setting " + key);
+    return { id: doc.id ?? null, value: doc.value, doc };
   }
+  const matches = (a, b) => a.id === b.id && a.value === b.value;
+  // A real settings form saves through its own handler. Reconcile only the
+  // declared edits, including a partial save if the second write throws.
+  async function submit(namespace, changes, save) {
+    const fields = Object.entries(changes).map(([key, value]) => {
+      const current = read(namespace, key);
+      const entry = writes.get(current.doc.key) ?? { namespace, key, original: current, last: current };
+      if (!matches(current, entry.last)) throw Error("Setting changed before form save " + key);
+      return { key, value, entry };
+    });
+    try {
+      await save();
+    } finally {
+      const conflicts = [];
+      for (const {key, value, entry} of fields) {
+        const current = read(namespace, key);
+        if (matches(current, entry.last)) continue;
+        if (!current.id || (entry.last.id && current.id !== entry.last.id) || current.value !== value) {
+          conflicts.push(key);
+          continue;
+        }
+        entry.last = current;
+        writes.set(current.doc.key, entry);
+      }
+      if (conflicts.length) throw Error("Unexpected form changes " + conflicts.join(", "));
+    }
+  }
+  async function set(namespace, key, value) {
+    const current = read(namespace, key);
+    const entry = writes.get(current.doc.key) ?? { namespace, key, original: current, last: current };
+    if (!matches(current, entry.last)) throw Error("Setting changed during automation " + key);
+    if (current.value === value) return;
+    const written = await settings.set(namespace, key, value, { document: true });
+    const result = read(namespace, key);
+    if (!result.id || result.id !== written?.id || (current.id && current.id !== result.id)
+      || result.value !== value) throw Error("Could not verify fixture setting " + key);
+    entry.last = result;
+    writes.set(current.doc.key, entry);
+  }
+  async function restore() {
+    const failures = [];
+    for (const {namespace, key, original, last} of [...writes.values()].reverse()) {
+      try {
+        const current = read(namespace, key);
+        if (!matches(current, last)) throw Error("Setting changed outside this run " + key);
+        if (current.value !== original.value) await settings.set(namespace, key, original.value);
+        const restored = read(namespace, key);
+        if (restored.id !== last.id || restored.value !== original.value) throw Error("Setting reset refused " + key);
+        if (original.id === null) await restored.doc.delete();
+        if (!matches(read(namespace, key), original)) throw Error("Setting storage differs " + key);
+      } catch (error) { failures.push(error.message); }
+    }
+    if (failures.length) throw Error(failures.join(", "));
+  }
+  return { set, submit, restore };
+}
+
+function captureFixtureView() {
+  const dockKey = "combat-tracker-dock." + CAROUSEL_POSITION_KEY;
+  return {
+    scene: canvas.scene, level: canvas.level?.id, user: game.user.id,
+    selected: canvas.tokens.controlled.map(t => t.id).sort(), targets: [...game.user.targets].map(t => t.id).sort(),
+    x: canvas.stage.pivot.x, y: canvas.stage.pivot.y, scale: canvas.stage.scale.x,
+    dockKey, dock: game.settings.settings.get(dockKey)?.scope === "client" ? localStorage.getItem(dockKey) : undefined,
+  };
+}
+
+async function restoreFixtureView(view) {
+  if (game.user.id !== view.user || canvas.scene !== view.scene || canvas.level?.id !== view.level)
+    throw Error("Viewer or scene changed during automation.");
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  const selected = () => canvas.tokens.controlled.map(t => t.id).sort();
+  const targets = () => [...game.user.targets].map(t => t.id).sort();
+  if (!same(selected(), view.selected)) {
+    if (!view.selected.every(id => canvas.tokens.get(id)?.document?.isOwner)) throw Error("Original selection unavailable.");
+    canvas.tokens.releaseAll();
+    for (const id of view.selected) canvas.tokens.get(id).control({ releaseOthers: false });
+  }
+  if (!same(targets(), view.targets)) game.user.updateTokenTargets(view.targets);
+  await canvas.pan({ x: view.x, y: view.y, scale: view.scale });
+  if (view.dock !== undefined && localStorage.getItem(view.dockKey) !== view.dock) {
+    if (view.dock === null) localStorage.removeItem(view.dockKey);
+    else localStorage.setItem(view.dockKey, view.dock);
+  }
+  if (!same(selected(), view.selected) || !same(targets(), view.targets)
+    || canvas.stage.pivot.x !== view.x || canvas.stage.pivot.y !== view.y || canvas.stage.scale.x !== view.scale
+    || (view.dock !== undefined && localStorage.getItem(view.dockKey) !== view.dock)) throw Error("View restoration failed.");
 }
 
 function settingsMatch(expected, actual) {
@@ -1900,16 +2066,19 @@ async function cleanupFixturesInternal({ scene = canvas?.scene ?? null, runId = 
   }
 
   const afterCounts = getWorldDocumentCounts(scene);
+  const remainingFixtures = getFixtureCounts(scene,runId);
+  const cleanupVerified = Object.values(remainingFixtures).every(count=>count===0);
 
   return {
-    success: true,
+    success: cleanupVerified,
+    cleanupVerified,
     runId,
     fixturePrefix: FIXTURE_PREFIX,
     beforeCounts,
     afterCounts,
     deleted,
     warnings,
-    remainingFixtures: getFixtureCounts(scene, runId),
+    remainingFixtures,
   };
 }
 

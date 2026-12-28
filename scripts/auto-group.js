@@ -2,18 +2,10 @@
 import { MODULE_ID, logger, isGM, MORALE_TRIGGER, generateGroupId, expandStore } from "./shared.js";
 import { updateCombatState, updateMembers } from "./combat-state.js";
 import { hasNativeGroup, UNGROUPED } from "./group-contracts.js";
+import { departureFields } from "./group-initiative.js";
 import { MoraleManager } from "./morale.js";
 
-const AUTO_GROUP_COLORS = Object.freeze([
-  "#7b68ee",
-  "#4caf50",
-  "#ff9800",
-  "#03a9f4",
-  "#e91e63",
-  "#8bc34a",
-  "#f44336",
-  "#9c27b0",
-]);
+import { newSquadColors } from "./card-appearance.js";
 
 const DISPOSITION_LABEL_KEYS = Object.freeze({
   [CONST.TOKEN_DISPOSITIONS.SECRET]: "SCI.Disposition.Secret",
@@ -23,20 +15,10 @@ const DISPOSITION_LABEL_KEYS = Object.freeze({
 });
 
 /** Implementation of GroupManager.autoGroupCombatants; the facade in group-manager.js carries the public contract. */
-export async function autoGroupCombatants(combat, {
-  combatants = null,
-  groupBy = "actor",
-  includeGrouped = false,
-  includeSingletons = false,
+export function planSquads(combat, {
+  combatants = null, groupBy = "actor", includeGrouped = false, includeSingletons = false, maxSize = 0, presetId = "",
 } = {}) {
-  const log = logger.fn("autoGroupCombatants");
-
-  if (!isGM()) {
-    log.warn("Non-GM attempted to auto-group combatants");
-    return { groupsCreated: 0, groupsDeleted: 0, combatantsAssigned: 0, skipped: 0, groupIds: [] };
-  }
-  if (!combat) throw new Error("combat is required");
-
+  if (!Number.isInteger(maxSize) || (maxSize !== 0 && maxSize < 2)) throw new Error(game.i18n.localize("SCI.Errors.InvalidSize"));
   const source = Array.from(new Set(combatants ?? combat.combatants)).filter(Boolean);
   if (source.some(c => c.parent !== combat)) throw new Error(game.i18n.localize("SCI.Errors.CrossCombatDrop"));
   const eligible = source.filter(c => c.actor && !hasNativeGroup(c));
@@ -49,7 +31,7 @@ export async function autoGroupCombatants(combat, {
 
   const buckets = new Map();
   for (const combatant of candidates) {
-    const bucket = this._getAutoGroupBucket(combatant, groupBy);
+    const bucket = _getAutoGroupBucket(combatant, groupBy);
     if (!bucket) continue;
     if (!buckets.has(bucket.key)) {
       buckets.set(bucket.key, { ...bucket, members: [] });
@@ -57,10 +39,56 @@ export async function autoGroupCombatants(combat, {
     buckets.get(bucket.key).members.push(combatant);
   }
 
-  const groups = Array.from(buckets.values())
+  const bucketsToSplit = Array.from(buckets.values())
     .filter((bucket) => includeSingletons || bucket.members.length > 1)
     .sort((a, b) => a.name.localeCompare(b.name, game.i18n.lang));
 
+
+  const groups = [];
+  for (const bucket of bucketsToSplit) {
+    const count = maxSize ? Math.ceil(bucket.members.length / maxSize) : 1;
+    let start = 0;
+    for (let i = 0; i < count; i++) {
+      const size = Math.ceil((bucket.members.length - start) / (count - i));
+      const members = bucket.members.slice(start, start + size);
+      start += size;
+      if (includeSingletons || size > 1) groups.push({ ...bucket, members });
+    }
+  }
+  const names = new Set(Object.values(combat.getFlag(MODULE_ID, "groups") ?? {}).map(g => g.name));
+  const preset = presetId ? game.settings.get(MODULE_ID, "groupPresets")?.[presetId] : null;
+  if (presetId && !preset) throw new Error(game.i18n.localize("SCI.Errors.RosterChanged"));
+  const mode = preset?.initiativeMode ?? game.settings.get(MODULE_ID, "defaultInitiativeMode");
+  for (const bucket of groups) {
+    bucket.name = _getUniqueGroupName(bucket.name, names);
+    bucket.mode = mode;
+  }
+  const signature = JSON.stringify([preset, source.map(c => [c.id, c.name, c.hidden, c.initiative,
+    c.getFlag(MODULE_ID, "groupId"), c.getFlag(MODULE_ID, "moraleStatus")]),
+    groups.map(g => [g.name, g.mode, g.members.map(c => c.id)]),
+    Object.entries(combat.getFlag(MODULE_ID, "groups") ?? {}).map(([id, g]) => [id,g.captainId,g.deletedCount,g.name])]);
+  return { groups, source, signature, preset };
+}
+
+export async function autoGroupCombatants(combat, {
+  combatants = null,
+  groupBy = "actor",
+  includeGrouped = false,
+  includeSingletons = false,
+  maxSize = 0, presetId = "", expected = null, excluded = [],
+} = {}) {
+  const log = logger.fn("autoGroupCombatants");
+
+  if (!isGM()) {
+    log.warn("Non-GM attempted to auto-group combatants");
+    return { groupsCreated: 0, groupsDeleted: 0, combatantsAssigned: 0, skipped: 0, groupIds: [] };
+  }
+  if (!combat) throw new Error("combat is required");
+
+  const plan = planSquads(combat, { combatants, groupBy, includeGrouped, includeSingletons, maxSize, presetId });
+  const { source, preset } = plan;
+  if (expected && expected !== plan.signature) throw new Error(game.i18n.localize("SCI.Errors.RosterChanged"));
+  const groups = plan.groups.filter((_, index) => !excluded.includes(index));
   if (!groups.length) {
     return {
       groupsCreated: 0,
@@ -71,11 +99,6 @@ export async function autoGroupCombatants(combat, {
     };
   }
 
-  const existingNames = new Set(
-    Object.values(combat.getFlag(MODULE_ID, "groups") ?? {})
-      .map((group) => group?.name)
-      .filter(Boolean)
-  );
   const expandedSet = expandStore.load(combat.id);
   const groupIds = [];
   const updateData = {};
@@ -84,9 +107,10 @@ export async function autoGroupCombatants(combat, {
   const oldGroupIds = new Set();
   const reassignedCombatantIds = new Set();
 
+  const palette = newSquadColors(combat);
   groups.forEach((bucket, index) => {
     const groupId = generateGroupId();
-    const groupName = this._getUniqueGroupName(bucket.name, existingNames);
+    const groupName = bucket.name;
     const hidden = bucket.members.every((c) => c.hidden);
 
     groupIds.push(groupId);
@@ -97,15 +121,15 @@ export async function autoGroupCombatants(combat, {
       nameOrigin: groupBy === "disposition" ? "disposition" : "actor",
       initiative: null,
       pinned: game.settings.get(MODULE_ID, "defaultGroupPinned"),
-      img: bucket.img || "icons/svg/combat.svg",
-      color: AUTO_GROUP_COLORS[index % AUTO_GROUP_COLORS.length],
+      img: preset?.img || bucket.img || "icons/svg/combat.svg",
+      color: preset?.color || palette[index % palette.length],
       hidden,
-      discipline: "standard",
+      discipline: preset?.discipline ?? "standard",
       startingSize: combat.round >= 1 ? bucket.members.length : null,
       deletedCount: 0,
-      initiativeMode: game.settings.get(MODULE_ID, "defaultInitiativeMode"),
+      initiativeMode: bucket.mode,
       captainId: null,
-      moraleTrigger: MORALE_TRIGGER.BOTH,
+      moraleTrigger: preset?.moraleTrigger ?? MORALE_TRIGGER.BOTH,
     };
 
     for (const combatant of bucket.members) {
@@ -120,6 +144,7 @@ export async function autoGroupCombatants(combat, {
       reassignedCombatantIds.add(combatant.id);
       combatantUpdates.push({
         _id: combatant.id,
+        ...departureFields(combatant, groupId),
         [`flags.${MODULE_ID}.groupId`]: groupId,
       });
     }

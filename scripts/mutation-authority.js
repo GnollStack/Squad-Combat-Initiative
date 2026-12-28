@@ -79,6 +79,16 @@ export async function requestMutation(action, args) {
 function executeLocal(action, args) {
   const entry = commands.get(action);
   if (!entry) throw new Error(game.i18n.localize("SCI.Errors.InvalidCommand"));
+  return enqueueLocal(entry, args);
+}
+
+// A native roll has already happened on this GM. Queue its bookkeeping with
+// the other combat commands without publishing a new socket operation.
+export function enqueueCombatMutation(combat, operation) {
+  return enqueueLocal({ scope: "combat", implementation: operation }, [combat]);
+}
+
+function enqueueLocal(entry, args) {
   const document = entry.scope === "combatant" ? args[0]?.parent : args[0];
   const key = entry.scope === "world" ? "world" : document?.uuid ?? document?.id;
   if (!key) throw new Error(game.i18n.localize("SCI.Errors.InvalidCommand"));

@@ -5,14 +5,15 @@
  * @version Foundry V14+
  */
 
+import { newSquadColors } from "./card-appearance.js";
 import { MODULE_ID, logger, isGM, CONSTANTS, INITIATIVE_MODE, MORALE_TRIGGER, generateGroupId, expandStore, visibilitySyncInProgress, sanitizeColor, sanitizeImagePath, unnamedGroup } from "./shared.js";
 import { VISIBILITY_SYNC_MODE } from "./settings.js";
 import { registerCommandOwner, assertMutationAuthority, isMutationAuthority } from "./mutation-authority.js";
 import { updateCombatState, updateMembers, setCombatFlag } from "./combat-state.js";
-import { normalizeGroupConfig, assertSeparateGroups, UNGROUPED, NATIVE_INITIATIVE_FLAG } from "./group-contracts.js";
+import { normalizeGroupConfig, assertSeparateGroups, UNGROUPED } from "./group-contracts.js";
 import { MoraleManager } from "./morale.js";
 import { rollGroupAndApplyInitiative as rollGroupAndApplyInitiativeImpl, finalizeGroupInitiative as finalizeGroupInitiativeImpl, setGroupInitiative as setGroupInitiativeImpl, resetGroupInitiative as resetGroupInitiativeImpl, reconcileGroupInitiatives as reconcileGroupInitiativesImpl, skipGroupTurn as skipGroupTurnImpl, setBulkRollInProgress as setBulkRollInProgressImpl, isBulkRollInProgress as isBulkRollInProgressImpl, _enqueueInitiativeOperation as enqueueInitiativeOperationImpl, _getInitiativeRoll as getInitiativeRollImpl, _applyGroupOrder as applyGroupOrderImpl, _shapeOrderEntry as shapeOrderEntryImpl, _sortOrderList as sortOrderListImpl, _buildNormalizedGroupUpdates as buildNormalizedGroupUpdatesImpl, _reconcileGroupInitiativeNow as reconcileGroupInitiativeNowImpl, _recalculateGroupIfReady as recalculateGroupIfReadyImpl } from "./group-initiative.js";
-import { restoreNativeInitiatives } from "./group-initiative.js";
+import { departureFields, restoreNativeInitiatives } from "./group-initiative.js";
 import { autoGroupCombatants as autoGroupCombatantsImpl, _getAutoGroupBucket as getAutoGroupBucketImpl, _getUniqueGroupName as getUniqueGroupNameImpl } from "./auto-group.js";
 import { getPresets as getPresetsImpl, savePreset as savePresetImpl, updatePreset as updatePresetImpl, deletePreset as deletePresetImpl } from "./group-presets.js";
 export { UNGROUPED, INITIATIVE_UPDATE_OPTION } from "./group-contracts.js";
@@ -150,8 +151,9 @@ export class GroupManager {
     groupBy = "actor",
     includeGrouped = false,
     includeSingletons = false,
+    maxSize = 0, presetId = "", expected = null, excluded = [],
   } = {}) {
-    return autoGroupCombatantsImpl.call(this, combat, { combatants, groupBy, includeGrouped, includeSingletons });
+    return autoGroupCombatantsImpl.call(this, combat, { combatants, groupBy, includeGrouped, includeSingletons, maxSize, presetId, expected, excluded });
   }
 
   static _getAutoGroupBucket(combatant, groupBy) {
@@ -338,7 +340,7 @@ export class GroupManager {
             _id: c.id,
             [`flags.${MODULE_ID}.groupId`]: new foundry.data.operators.ForcedDeletion(),
             [`flags.${MODULE_ID}.rawInitiative`]: new foundry.data.operators.ForcedDeletion(),
-            [`flags.${MODULE_ID}.${NATIVE_INITIATIVE_FLAG}`]: new foundry.data.operators.ForcedDeletion(),
+            ...departureFields(c, null),
           }))
         );
       }
@@ -381,7 +383,7 @@ export class GroupManager {
     const groupId = generateGroupId();
     const startHidden = data.hidden === true;
     const groupImg = sanitizeImagePath(data.img, "icons/svg/combat.svg");
-    const groupColor = sanitizeColor(data.color, "#00ff00");
+    const groupColor = data.color ?? newSquadColors(combat)[0];
 
     // Resolve tokens — accept Token placeables or string IDs
     const resolvedTokens = tokens.map((t) => {
@@ -393,7 +395,8 @@ export class GroupManager {
     if (combat.scene && resolvedTokens.some(t => t.parent?.id !== combat.scene.id)) {
       throw new Error(game.i18n.localize("SCI.Errors.CrossCombatDrop"));
     }
-    assertSeparateGroups(resolvedTokens.map(t => combat.combatants.find(c => c.tokenId === t.id)).filter(Boolean));
+    const lookup = token => combat.combatants.find(c => c.tokenId === token.id && (!c.sceneId || c.sceneId === token.parent?.id));
+    assertSeparateGroups(resolvedTokens.map(lookup).filter(Boolean));
 
     await setCombatFlag(combat, `groups.${groupId}`, {
       name: data.name,
@@ -418,7 +421,7 @@ export class GroupManager {
 
       // Tokens not yet in combat → create combatants with groupId baked in
       const missingTokens = resolvedTokens.filter(
-        (t) => !combat.combatants.some((c) => c.tokenId === t.id)
+        (t) => !lookup(t)
       );
       if (missingTokens.length) {
         const createData = missingTokens.map((t, i) => ({
@@ -426,7 +429,7 @@ export class GroupManager {
           actorId: t.actor?.id,
           sceneId: t.parent?.id,
           sort: maxSort + (i + 1) * CONSTANTS.SORT_INCREMENT,
-          hidden: startHidden,
+          hidden: startHidden || !!t.hidden,
           [`flags.${MODULE_ID}.groupId`]: groupId,
         }));
         assertMutationAuthority();
@@ -436,12 +439,12 @@ export class GroupManager {
 
       // Existing combatants already in combat → update their groupId
       const existingMembers = resolvedTokens
-        .map((t) => combat.combatants.find((c) => c.tokenId === t.id))
+        .map(lookup)
         .filter(Boolean)
         .filter((c) => !newCombatants.some((nc) => nc.id === c.id));
 
       if (existingMembers.length) {
-        await this._local.moveCombatants(combat, groupId, existingMembers.map((combatant) => combatant.id));
+        await this._transferMembers(combat, groupId, existingMembers.map(c => c.id), { deferTarget: true });
         if (startHidden) {
           await updateMembers(combat,
             existingMembers.map((combatant) => ({ _id: combatant.id, hidden: true }))
@@ -454,7 +457,7 @@ export class GroupManager {
           const groupedMembers = [...newCombatants, ...existingMembers];
           groupedMembers.forEach((c) => visibilitySyncInProgress.add(c.id));
           try {
-            await updateTokensByScene(resolvedTokens, { hidden: true });
+            await updateTokensByScene(resolvedTokens.filter(t => !t.hidden), { hidden: true });
           } finally {
             groupedMembers.forEach((c) => visibilitySyncInProgress.delete(c.id));
           }
@@ -623,7 +626,95 @@ export class GroupManager {
    * @param {string|null} targetGroupId
    * @param {string[]} combatantIds
    */
+  static async arrangeRoster(combat, targetId, action, details = {}) {
+    if (!targetId || !Object.hasOwn(combat.getFlag(MODULE_ID, "groups") ?? {}, targetId))
+      throw new Error(game.i18n.localize("SCI.Errors.StaleDocument"));
+    const target = combat.getFlag(MODULE_ID, "groups." + targetId);
+    if (!target || !isGM()) throw new Error(game.i18n.localize("SCI.Errors.StaleDocument"));
+    const groupOf = member => member.getFlag(MODULE_ID, "groupId");
+    const roster = id => combat.combatants.filter(c => groupOf(c) === id);
+    const stale = () => { throw new Error(game.i18n.localize("SCI.Errors.RosterChanged")); };
+    const current = roster(targetId);
+    if (details.expected !== rosterSignature(combat, targetId)) stale();
+    if (action === "split") {
+      const selected = current.filter(c => details.ids.includes(c.id));
+      if (!selected.length || selected.length !== details.ids.length || selected.length === current.length) stale();
+      const { img, color, initiativeMode, discipline, moraleTrigger, mobConfidenceDivisor, hidden } = target;
+      const id = await this._local.createGroup(combat, {
+        name: details.name, img, color, initiativeMode, discipline, moraleTrigger, mobConfidenceDivisor, hidden,
+      });
+      if (!id) return null;
+      const captainId = selected.some(c => c.id === target.captainId) ? target.captainId : null;
+      await this._transferMembers(combat, id, details.ids, { deferTarget: true });
+      await updateCombatState(combat, {
+        ["flags." + MODULE_ID + ".groups." + id + ".captainId"]: captainId,
+        ["flags." + MODULE_ID + ".groups." + id + ".startingSize"]: combat.round ? selected.length : null,
+      });
+      await this._local.reconcileGroupInitiatives(combat, [id]);
+      return id;
+    }
+    if (action === "reinforce") {
+      const tokens = details.tokens;
+      if (!tokens?.length || new Set(tokens.map(t => t.uuid)).size !== tokens.length || tokens.some(t => !t.actor || !t.parent || t.parent.tokens.get(t.id) !== t
+        || (combat.scene && t.parent.id !== combat.scene.id))) stale();
+      const added = [], moving = [];
+      for (const token of tokens) {
+        const member = combat.combatants.find(c => c.token?.uuid === token.uuid);
+        if (member) {
+          if (groupOf(member) !== targetId) moving.push(member.id);
+        } else added.push({
+          tokenId: token.id, sceneId: token.parent.id, actorId: token.actor.id, hidden: !!(target.hidden || token.hidden),
+          ["flags." + MODULE_ID + ".groupId"]: targetId,
+        });
+      }
+      if (JSON.stringify(moving) !== JSON.stringify(details.moving)
+        || moving.some(id => (groupOf(combat.combatants.get(id)) ?? null) !== details.origins?.[id])) stale();
+      if (moving.length) await this._local.moveCombatants(combat, targetId, moving);
+      if (added.length) {
+        assertMutationAuthority();
+        const created = await combat.createEmbeddedDocuments("Combatant", added, {
+          sciGroupInitiative: true, turnEvents: false, sciActiveCombatantId: combat.current?.combatantId,
+        });
+        if (combat.round) await setCombatFlag(combat, "groups." + targetId + ".startingSize",
+          roster(targetId).length + (target.deletedCount ?? 0));
+        await this._local.reconcileGroupInitiatives(combat, [targetId]);
+        if (created.length !== added.length) stale();
+      }
+      if (target.hidden && game.settings.get(MODULE_ID, "visibilitySyncMode") === VISIBILITY_SYNC_MODE.BIDIRECTIONAL)
+        await updateTokensByScene(tokens.filter(t => !t.hidden), { hidden: true });
+      return moving.length + added.length;
+    }
+    if (action !== "merge" || targetId === details.sourceId ||
+      !Object.hasOwn(combat.getFlag(MODULE_ID, "groups"), details.sourceId)) stale();
+    const source = combat.getFlag(MODULE_ID, "groups." + details.sourceId);
+    if (!source || rosterSignature(combat, details.sourceId) !== details.sourceExpected) stale();
+    const moved = roster(details.sourceId);
+    const deleted = (target.deletedCount ?? 0) + (source.deletedCount ?? 0);
+    const start = (target.startingSize ?? current.length + (target.deletedCount ?? 0))
+      + (source.startingSize ?? moved.length + (source.deletedCount ?? 0));
+    const path = "flags." + MODULE_ID + ".groups.";
+    const merged = {
+      deletedCount: deleted,
+      deletedCombatantIds: [...new Set([...(target.deletedCombatantIds ?? []), ...(source.deletedCombatantIds ?? [])])],
+      startingSize: combat.round || target.startingSize != null || source.startingSize != null ? start : null,
+      captainId: target.captainId ?? source.captainId ?? null,
+      moralePrompted: !!(target.moralePrompted || source.moralePrompted),
+      captainDeathTriggered: !!(target.captainDeathTriggered || source.captainDeathTriggered),
+    };
+    if (moved.length) await this._transferMembers(combat, targetId, moved.map(c => c.id), { deferTarget: true });
+    await updateCombatState(combat, {
+      ...Object.fromEntries(Object.entries(merged).map(([key, value]) => [path + targetId + "." + key, value])),
+      [path + details.sourceId]: new foundry.data.operators.ForcedDeletion(),
+    });
+    await this._local.reconcileGroupInitiatives(combat, [targetId]);
+    return targetId;
+  }
+
   static async moveCombatants(combat, targetGroupId, combatantIds) {
+    return this._transferMembers(combat, targetGroupId, combatantIds);
+  }
+
+  static async _transferMembers(combat, targetGroupId, combatantIds, { deferTarget = false } = {}) {
     const log = logger.fn("moveCombatants");
     if (!isGM()) {
       log.warn("Non-GM attempted to move combatants");
@@ -645,7 +736,9 @@ export class GroupManager {
       if (targetGroupId && !combat.getFlag(MODULE_ID, `groups.${targetGroupId}`)) {
         throw new Error(game.i18n.localize("SCI.Notifications.TargetGroupMissing"));
       }
-      const affectedGroups = new Set(targetGroupId ? [targetGroupId] : []);
+      const affectedGroups = new Set(targetGroupId && !deferTarget ? [targetGroupId] : []);
+      const hiddenTarget = targetGroupId && combat.getFlag(MODULE_ID, "groups." + targetGroupId)?.hidden;
+      const newlyHidden = hiddenTarget ? combatants.filter(c => c.getFlag(MODULE_ID, "groupId") !== targetGroupId) : [];
       const combatUpdate = {};
       for (const combatant of combatants) {
         const sourceGroupId = combatant.getFlag(MODULE_ID, "groupId");
@@ -672,6 +765,8 @@ export class GroupManager {
       if (Object.keys(combatUpdate).length) await updateCombatState(combat, combatUpdate);
       await updateMembers(combat, combatants.map((combatant) => ({
         _id: combatant.id,
+        ...departureFields(combatant, targetGroupId),
+        ...(hiddenTarget ? { hidden: true } : {}),
         ...(targetGroupId
           ? { [`flags.${MODULE_ID}.groupId`]: targetGroupId }
           : {
@@ -680,6 +775,9 @@ export class GroupManager {
             }),
       })));
 
+      if (newlyHidden.length && game.settings.get(MODULE_ID, "visibilitySyncMode") === VISIBILITY_SYNC_MODE.BIDIRECTIONAL) {
+        await updateTokensByScene(newlyHidden.map(c => c.token).filter(t => t && !t.hidden), { hidden: true });
+      }
       for (const groupId of affectedGroups) {
         await this._reconcileGroupInitiativeNow(combat, groupId);
       }
@@ -811,6 +909,7 @@ registerCommandOwner("groups", GroupManager, {
   "toggleGroupVisibility": "combat",
   "reconcileGroupInitiatives": "combat",
   "moveCombatants": "combat",
+  "arrangeRoster": "combat",
   "addCombatantsToGroup": "combat",
   "removeCombatantFromGroup": "combat",
   "savePreset": "world",
@@ -833,3 +932,13 @@ GroupManager.deleteGroup = async (combat, groupId, options = {}) => {
   }
   return deleteGroupCommand(combat, groupId, { ...options, confirm: false });
 };
+
+// A dialog is only a proposal. Check the same membership and state on the
+// authority when it reaches the queue, including moves by a second manager.
+export function rosterSignature(combat, id) {
+  const group = combat.getFlag(MODULE_ID, "groups." + id);
+  const members = combat.combatants.filter(m => m.getFlag(MODULE_ID, "groupId") === id)
+    .map(m => [m.id, m.initiative, m.hidden, m.getFlag(MODULE_ID, "moraleStatus")]).sort();
+  return JSON.stringify([group?.name, group?.captainId, group?.initiativeMode, group?.hidden, group?.startingSize,
+    group?.deletedCount, group?.initiative, members]);
+}

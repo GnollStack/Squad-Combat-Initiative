@@ -66,10 +66,10 @@ export class GroupContextMenuManager {
 
 function editGroupOption() {
   return {
-    name: "SCI.ContextMenu.EditGroup",
+    label: "SCI.ContextMenu.EditGroup",
     icon: '<i class="fas fa-cog"></i>',
-    condition: (li) => canManageGroups() && !!li?.closest(".sci-combatant-group"),
-    callback: async (li) => {
+    visible: (li) => canManageGroups() && !!li?.closest(".sci-combatant-group"),
+    onClick: async (_event, li) => {
       const log = logger.fn("editGroup");
       try {
         const groupId = li.closest(".sci-combatant-group")?.dataset?.groupKey;
@@ -79,10 +79,7 @@ function editGroupOption() {
 
         const moraleEnabled = game.settings.get(MODULE_ID, "moraleEnabled");
         const currentDiscipline = group.discipline ?? "standard";
-        const currentDivisorValue = Number(group.mobConfidenceDivisor ?? game.settings.get(MODULE_ID, "moraleMobConfidenceDivisor"));
-        const currentDivisor = Number.isFinite(currentDivisorValue)
-          ? Math.min(Math.max(Math.trunc(currentDivisorValue), 1), 10)
-          : 3;
+        const currentDivisor = group.mobConfidenceDivisor ?? "";
         const currentMode = group.initiativeMode ?? game.settings.get(MODULE_ID, "defaultInitiativeMode");
         const currentCaptainId = group.captainId ?? null;
         const currentMoraleTrigger = group.moraleTrigger ?? MORALE_TRIGGER.BOTH;
@@ -112,6 +109,7 @@ function editGroupOption() {
           disciplineOptions: buildDisciplineOptions(currentDiscipline),
           showMobDivisor: true,
           mobDivisor: currentDivisor,
+          defaultDivisor: game.settings.get(MODULE_ID, "moraleMobConfidenceDivisor"),
         });
 
         const result = await foundry.applications.api.DialogV2.wait({
@@ -151,7 +149,7 @@ function editGroupOption() {
                 const disciplineEl = form.querySelector("#g-discipline");
                 if (disciplineEl) result.discipline = disciplineEl.value;
                 const divisorEl = form.querySelector("#g-mob-divisor");
-                if (divisorEl) result.mobConfidenceDivisor = parseInt(divisorEl.value) || 3;
+                if (divisorEl) result.mobConfidenceDivisor = divisorEl.value === "" ? null : Number(divisorEl.value);
                 return result;
               },
             },
@@ -181,10 +179,10 @@ function editGroupOption() {
 
 function renameOption() {
   return {
-    name: "SCI.ContextMenu.RenameGroup",
+    label: "SCI.ContextMenu.RenameGroup",
     icon: '<i class="fas fa-edit"></i>',
-    condition: (li) => canManageGroups() && !!li?.closest(".sci-combatant-group"),
-    callback: async (li) => {
+    visible: (li) => canManageGroups() && !!li?.closest(".sci-combatant-group"),
+    onClick: async (_event, li) => {
       const log = logger.fn("renameGroup");
       try {
         const groupId = li.closest(".sci-combatant-group")?.dataset?.groupKey;
@@ -213,10 +211,10 @@ function renameOption() {
 
 function setInitiativeOption() {
   return {
-    name: "SCI.ContextMenu.SetInitiative",
+    label: "SCI.ContextMenu.SetInitiative",
     icon: '<i class="fas fa-dice"></i>',
-    condition: (li) => canManageGroups() && !!li?.closest(".sci-combatant-group"),
-    callback: async (li) => {
+    visible: (li) => canManageGroups() && !!li?.closest(".sci-combatant-group"),
+    onClick: async (_event, li) => {
       const log = logger.fn("setGroupInitiative");
       try {
         const groupId = li.closest(".sci-combatant-group")?.dataset?.groupKey;
@@ -247,10 +245,10 @@ function setInitiativeOption() {
 
 function deleteOption() {
   return {
-    name: "SCI.ContextMenu.DeleteGroup",
+    label: "SCI.ContextMenu.DeleteGroup",
     icon: '<i class="fas fa-trash"></i>',
-    condition: (li) => canManageGroups() && !!li?.closest(".sci-combatant-group"),
-    callback: async (li) => {
+    visible: (li) => canManageGroups() && !!li?.closest(".sci-combatant-group"),
+    onClick: async (_event, li) => {
       const groupId = li.closest(".sci-combatant-group")?.dataset?.groupKey;
       await GroupManager.deleteGroup(game.combats.get(li.closest(".sci-combatant-group")?.dataset.sciCombatId), groupId, { confirm: true });
     },

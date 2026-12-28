@@ -157,3 +157,125 @@ test("nothing registers without an active Carousel, or with an unsupported one",
   assert.equal(registered, 0);
   delete globalThis.libWrapper;
 });
+
+test("a paused 1064 by 849 player keeps both stack arrows and the active portrait clear", async () => {
+  const {stackCapacity} = await import("../scripts/carousel-squads.js");
+  // Original card bottom 87.5, pause banner top 340.5. Three portraits ran to 402.5.
+  const result = stackCapacity(340.5 - 87.5, 87.5, 17.5, 3);
+  assert.deepEqual(result, {full:2, scrolling:2});
+  assert.ok(105 + 88 + 2 * 18 + 4 * 4 <= 253);
+  assert.equal(squadWindowStart(5, 4, 0, result.scrolling, true), 3);
+});
+
+test("short stacks keep their last member without buttons and long stacks reserve CSS minimums", async () => {
+  const {stackCapacity} = await import("../scripts/carousel-squads.js");
+  assert.deepEqual(stackCapacity(302, 87.5, 17.5, 3), {full:3, scrolling:2});
+  assert.deepEqual(stackCapacity(120, 30, 9, 5), {full:3, scrolling:2});
+  assert.deepEqual(stackCapacity(900, 70, 21, 3), {full:3, scrolling:3});
+  assert.deepEqual(stackCapacity(0, 70, 21, 3), {full:1, scrolling:1});
+});
+
+test("5.1.1 only combines repeated layout calls inside a marked batch and keeps every portrait", async () => {
+  environment();
+  const {registerDockBatch}=await import("../scripts/carousel-squads.js");
+  const wrappers=new Map();
+  game.modules=new Map([["combat-tracker-dock",{version:"5.1.0"}]]);
+  CONFIG.combatTrackerDock={CombatDock:class {updateCombatant(){} reconcileCombatants(){}}};
+  globalThis.libWrapper={register(_m,path,fn,mode){wrappers.set(path,{fn,mode});}};
+  registerDockBatch("dock");
+  assert.equal(wrappers.size,0);
+  game.modules.get("combat-tracker-dock").version="5.1.1";
+  registerDockBatch("dock");
+  const update=wrappers.get("dock.updateCombatant"), reconcile=wrappers.get("dock.reconcileCombatants");
+  assert.equal(update.mode,"WRAPPER");
+  assert.equal(reconcile.mode,"MIXED");
+  const dock={combat:{},element:{isConnected:true}};
+  let calls=0, portraits=0;
+  const layout=()=>{ calls++; };
+  const apply=(options,include=null)=>update.fn.call(dock,()=>{
+    portraits++;
+    reconcile.fn.call(dock,layout,include);
+  },{combat:dock.combat},{initiative:12},options);
+  const opts={sciGroupInitiative:true,sciInitiativeBatch:"one"};
+  for(let i=0;i<60;i++)apply(opts);
+  assert.deepEqual([portraits,calls],[60,1]);
+  apply(opts,{});
+  apply({});
+  apply({...opts,sciInitiativeBatch:"two"});
+  reconcile.fn.call(dock,layout);
+  assert.equal(calls,5);
+  await Promise.resolve();
+  apply({...opts,sciInitiativeBatch:"two"});
+  assert.equal(calls,6);
+  delete globalThis.libWrapper;
+});
+
+test("Carousel portrait order follows the filtered native list even when the visible cards rotate", async () => {
+  const { portraitsInTurnOrder } = await import("../scripts/carousel-squads.js");
+  const turns = [{}, {}, {}, {}];
+  const dock = { combat: { turns }, portraits: [0, 2, 3].map(i => ({ combatant: turns[i] })) };
+  assert.equal(portraitsInTurnOrder(dock), true);
+  dock.portraits.unshift(dock.portraits.pop());
+  assert.equal(portraitsInTurnOrder(dock), false);
+  dock.portraits = [{ combatant: {} }];
+  assert.equal(portraitsInTurnOrder(dock), false);
+});
+
+test("only a marked native squad roll combines identical 5.1.1 layouts within the same update", async () => {
+  environment();
+  const { registerDockBatch } = await import("../scripts/carousel-squads.js");
+  const { GroupManager } = await import("../scripts/group-manager.js");
+  const wrappers = new Map();
+  const oldWrapper = globalThis.libWrapper;
+  const previous = Hooks.on;
+  let pre;
+  Hooks.on = (event, fn) => { if (event === "preUpdateCombatant") pre = fn; };
+  game.modules = new Map([["combat-tracker-dock", { version: "5.1.1" }]]);
+  CONFIG.combatTrackerDock = { CombatDock: class { updateCombatant() {} reconcileCombatants() {} } };
+  globalThis.libWrapper = { register(_module, path, fn) { wrappers.set(path, fn); } };
+  const encounter = { id: "test", getFlag: (_m, key) => key === "groups.a" && {} };
+  const member = { combat: encounter, getFlag: () => "a" };
+  try {
+    registerDockBatch("dock");
+    const dock = { combat: encounter, element: { isConnected: true } };
+    const update = wrappers.get("dock.updateCombatant");
+    const reconcile = wrappers.get("dock.reconcileCombatants");
+    let layouts = 0, portraits = 0;
+    const invoke = (options, changes = { _id: "m", initiative: 10, _stats: {} }) =>
+      update.call(dock, () => {
+        portraits++;
+        reconcile.call(dock, () => { layouts++; }, null);
+        return "rendered";
+      }, member, changes, options);
+
+    const options = {};
+    pre(member, { initiative: 10 }, options);
+    assert.deepEqual(options, {});
+    GroupManager.setBulkRollInProgress(encounter, true);
+    pre({ ...member, getFlag: () => "ungrouped" }, { initiative: 10 }, options);
+    pre(member, { initiative: null }, options);
+    assert.deepEqual(options, {});
+    pre(member, { initiative: 10 }, options);
+    assert.deepEqual(options, { sciDockNativeCombat: encounter.id });
+    GroupManager.setBulkRollInProgress(encounter, false);
+
+    for (let i = 0; i < 150; i++) assert.equal(invoke(options), "rendered");
+    assert.deepEqual([portraits, layouts], [150, 1]);
+    const other = { ...options };
+    invoke(other); invoke(other);
+    assert.equal(layouts, 2);
+    invoke(other, { initiative: 5, defeated: true });
+    invoke(other, { initiative: 5, hidden: false });
+    invoke(other, { initiative: null });
+    invoke({ sciDockNativeCombat: "another" });
+    invoke({});
+    assert.equal(layouts, 7);
+    await Promise.resolve();
+    invoke(other);
+    assert.equal(layouts, 8);
+  } finally {
+    GroupManager.setBulkRollInProgress(encounter, false);
+    Hooks.on = previous;
+    globalThis.libWrapper = oldWrapper;
+  }
+});

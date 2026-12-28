@@ -409,7 +409,7 @@ test("cards render from the preloaded template and member rows stay ungrouped wi
   const card = element.querySelector('[data-group-key="a"]');
   assert.equal(card.querySelectorAll(".sci-primary-actions [data-sci-action]").length, 4);
   assert.equal(card.querySelectorAll(".sci-secondary-actions > [data-sci-action]").length, 4);
-  assert.deepEqual([...card.querySelectorAll(".sci-more [data-sci-action]")].map(control => control.dataset.sciAction), ["assign", "reset", "clear", "delete"]);
+  assert.deepEqual([...card.querySelectorAll(".sci-more [data-sci-action]")].map(control => control.dataset.sciAction), ["roster", "assign", "reset", "overview", "clear", "delete"]);
   assert.equal(card.querySelector('[data-sci-action="roll"]').className, "combat-button group-roll");
 });
 
@@ -475,4 +475,112 @@ test("preset CRUD retains its ID on rename and excludes combat-specific fields",
   for (const field of ["captainId", "initiative", "startingSize"]) assert.equal(presets[id][field], undefined);
   await assert.rejects(GroupManager.savePreset("bad", { initiativeMode: "invented" }), /InvalidGroupField/);
   assert.equal(await GroupManager.deletePreset(id), true); assert.deepEqual(settings.get("groupPresets"), {});
+});
+
+test("only unchanged squad cards survive native list replacement and use the current roster", () => {
+  const { doc, element, app } = fixture();
+  const card = id => element.querySelector('[data-group-key="' + id + '"]');
+  for (const li of element.querySelectorAll("li[data-combatant-id]")) {
+    const input = document.createElement("input");
+    input.className = "initiative-input";
+    li.append(input);
+  }
+  const native = element.querySelector("ol").cloneNode(true);
+  renderSquadCards(app, element);
+  const a = card("a"), b = card("b");
+  const newList = native.cloneNode(true);
+  element.querySelector("ol").replaceWith(newList);
+  const member = newList.querySelector('[data-combatant-id="b1"]');
+  doc.flags[MID].groups.a.name = "New title";
+  doc.flags[MID].groups.b.color = "#334455";
+  renderSquadCards(app, element);
+  assert.notEqual(card("a"), a);
+  assert.equal(card("b"), b);
+  assert.equal(card("b").style.getPropertyValue("--group-color"), "#334455");
+  assert.equal(card("b").querySelector("[data-combatant-id]"), member);
+  assert.equal(member.querySelectorAll('[data-sci-action="captain"]').length, 1);
+  const replacement = combat();
+  app.viewed = replacement;
+  renderSquadCards(app, element);
+  assert.notEqual(card("b"), b);
+  assert.equal(card("b").dataset.sciCombatId, replacement.id);
+  const manager = card("b");
+  game.user = { id: "player", isGM: false, role: 1 };
+  renderSquadCards(app, element);
+  assert.notEqual(card("b"), manager);
+  assert.equal(element.querySelector(".sci-member-action, .sci-primary-actions"), null);
+});
+
+test("tracker fallback yields to the system render in either hook order without suppressing settings changes", async () => {
+  const { app, element } = fixture();
+  const other = { ...app };
+  renderBatcher.scheduleFallback(app, element);
+  assert.ok(renderBatcher._pending.has(app));
+  renderBatcher.rendered(app, element);
+  renderBatcher.scheduleFallback(app, element);
+  assert.equal(renderBatcher._pending.has(app), false);
+  renderBatcher.scheduleFallback(other, element);
+  assert.ok(renderBatcher._pending.has(other));
+  renderBatcher.cancel(other);
+  renderBatcher.schedule(app, element);
+  assert.ok(renderBatcher._pending.has(app));
+  renderBatcher.cancel(app);
+  await tick();
+  renderBatcher.scheduleFallback(app, element);
+  assert.ok(renderBatcher._pending.has(app));
+  renderBatcher.cancel(app);
+});
+
+test("auto-collapse changes only the necessary local state and refreshes both views without a full render", async () => {
+  const { onUpdateCombat } = await import("../scripts/combat-tracker.js");
+  const { doc, element } = fixture();
+  settings.set("autoCollapseGroups", true);
+  const calls = [];
+  const view = label => ({
+    element, viewed: doc, render() { calls.push("full"); },
+    renderGroups() { calls.push(label); },
+  });
+  const previous = ui.combat;
+  ui.combat = { ...view("sidebar"), popout: view("popout") };
+  try {
+    await onUpdateCombat(doc, { turn: 0 });
+    assert.deepEqual([...expandStore.load(doc.id)], ["a"]);
+    await new Promise(resolve => setTimeout(resolve, 85));
+    assert.deepEqual(calls.sort(), ["popout", "sidebar"]);
+    doc.turn = 1;
+    await onUpdateCombat(doc, { turn: 1 });
+    assert.equal(renderBatcher._pending.has(ui.combat), false);
+    doc.turn = 2;
+    doc.flags[MID].groups.a.pinned = true;
+    await onUpdateCombat(doc, { turn: 2 });
+    assert.deepEqual([...expandStore.load(doc.id)].sort(), ["a", "b"]);
+    assert.equal(renderBatcher._pending.has(ui.combat), true);
+    assert.equal(calls.includes("full"), false);
+  } finally {
+    renderBatcher.cancel(ui.combat); renderBatcher.cancel(ui.combat.popout);
+    ui.combat = previous;
+  }
+});
+
+test("identical headers act on replacement members, never on the old roster", () => {
+  const { app, doc, element } = fixture();
+  renderSquadCards(app, element);
+  const card = element.querySelector('[data-group-key="b"]');
+  const log = [];
+  const scene = { id: "fixture" };
+  const token = label => ({ object: { document: { parent: scene }, control: () => log.push(label) } });
+  const old = doc.combatants.get("b1");
+  old.token = token("old");
+  doc.combatants[2] = { ...old, token: token("new") };
+  doc.setupTurns();
+  const previous = globalThis.canvas;
+  globalThis.canvas = { scene, tokens: { releaseAll() {} } };
+  try {
+    renderSquadCards(app, element);
+    assert.equal(element.querySelector('[data-group-key="b"]'), card);
+    card.querySelector('[data-sci-action="select"]').click();
+    assert.deepEqual(log, ["new"]);
+  } finally {
+    globalThis.canvas = previous;
+  }
 });

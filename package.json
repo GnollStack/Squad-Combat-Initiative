@@ -1,6 +1,6 @@
 {
   "name": "squad-combat-initiative",
-  "version": "14.4.2",
+  "version": "14.5.0",
   "private": true,
   "type": "module",
   "scripts": {

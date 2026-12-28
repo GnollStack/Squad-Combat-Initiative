@@ -7,6 +7,7 @@
 
 import { MODULE_ID, logger, CONSTANTS } from "./shared.js";
 import { GroupManager, UNGROUPED } from "./group-manager.js";
+import { finalizeNativeGroups } from "./group-initiative.js";
 import { compareGroupedCombatants } from "./initiative-ordering.js";
 import { registerCombatStateWrappers } from "./combat-state.js";
 import { isMutationAuthority } from "./mutation-authority.js";
@@ -78,6 +79,16 @@ export function overrideRollMethods() {
         const affected = new Set(Array.from(this.combatants ?? [])
           .filter(c => before.get(c.id) !== c.initiative)
           .map(c => c.getFlag(MODULE_ID, "groupId")).filter(id => id && id !== UNGROUPED));
+        if (affected.size > 1) {
+          try {
+            if (await finalizeNativeGroups(GroupManager, this, affected)) return result;
+          } catch (error) {
+            // Never replay the native call or a possibly committed batch.
+            logger.error("Native roll completed but SCI reconciliation failed", error);
+            ui.notifications.error(error.message);
+            return result;
+          }
+        }
         for (const groupId of affected) {
           try { await GroupManager.finalizeGroupInitiative(this, groupId); }
           catch (error) { logger.error("Native roll completed but SCI reconciliation failed", error); ui.notifications.error(error.message); }

@@ -1,24 +1,65 @@
 @import url("./squad-cards.css");
 @import url("./carousel.css");
 /* Shared chat-card styling. Tracker cards are scoped in squad-cards.css. */
+.sci-chat-card {
+  color: inherit;
+  --sci-success: light-dark(#275636, #96c4a1);
+  --sci-failure: light-dark(#892e1e, #e59786);
+  --sci-captain: light-dark(#745300, #d7b067);
+  border: 1px solid var(--sci-edge);
+  border-left: 3px solid var(--sci-accent);
+  border-radius: var(--sci-card-radius, 4px);
+  line-height: 1.35;
+  word-break: normal;
+  overflow-wrap: break-word;
+  container: sci-chat / inline-size;
+}
+.sci-chat-heading {
+  padding: 7px 9px;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  background: var(--sci-heading);
+  border-bottom: 1px solid var(--sci-edge);
+}
+.sci-chat-heading > img { flex: none; }
+.sci-chat-heading > div { min-width: 0; overflow-wrap: anywhere; }
+.sci-chat-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  padding: 6px 9px;
+  font-size: var(--font-size-12);
+  border-bottom: 1px solid var(--sci-line);
+}
+.sci-chat-stats > span { flex: 0 0 auto; max-width: 100%; }
+.sci-chat-card table { margin-block: 0; table-layout: auto; }
+.sci-chat-card :is(td, th) { word-break: normal; }
+.sci-chat-card td:first-child { overflow-wrap: anywhere; }
+.sci-chat-card td:first-child img { display: inline-block; vertical-align: middle; }
+.sci-chat-card th { font-size: var(--font-size-11); }
+.sci-chat-card :is(th, td):not(:first-child) { width: 1%; white-space: nowrap; }
+.sci-chat-card .sci-results :is(th, td) { padding-inline: 6px; }
+.sci-chat-card .sci-results td:nth-child(3) { white-space: normal; }
+@container sci-chat (width < 290px) {
+  .sci-chat-card .sci-results :is(th, td) { padding-inline: 3px; }
+  .sci-chat-card .sci-results th { text-transform: none; }
+}
+@container sci-chat (width < 255px) {
+  .sci-chat-card .sci-results td:first-child img { display: none; }
+  .sci-chat-card .sci-results :is(th, td):last-child { white-space: normal; }
+}
 .sci-morale-roll-btn {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 6px;
-  padding: 4px 12px;
+  height: auto;
+  white-space: normal;
+  line-height: 1.3;
+  padding: 5px 8px;
   margin-top: 6px;
-  background-color: var(--color-border-highlight, #7a7971);
-  border: 1px solid var(--color-border-dark, #191813);
-  border-radius: 4px;
   cursor: pointer;
-  font-size: 0.85rem;
-  color: var(--color-text-light-0, #f0f0e0);
-  transition: background-color 150ms ease;
-}
-
-.sci-morale-roll-btn:hover {
-  background-color: #ff6b6b;
-  color: white;
 }
 
 /* ========================================================================== */
@@ -27,35 +68,33 @@
 
 /* Captain label in group header */
 .sci-captain-label {
-  font-size: 0.75em;
-  color: gold;
-  opacity: 0.85;
-  margin-left: 6px;
+  font-size: inherit;
+  color: var(--color-text-primary);
   white-space: nowrap;
 }
 
 .sci-captain-label i {
   font-size: 0.85em;
-  color: gold;
+  color: light-dark(#775408, #ffd76e);
   margin-right: 2px;
 }
 
 /* Dead captain label in group header */
 .sci-captain-label.sci-captain-dead {
-  color: #cc3333;
+  color: light-dark(#99312c, #ff9289);
   text-decoration: line-through;
 }
 
 .sci-captain-label.sci-captain-dead i {
-  color: #cc3333;
+  color: light-dark(#99312c, #ff9289);
 }
 
 .sci-captain-label.sci-captain-missing {
-  color: #ffa726;
+  color: light-dark(#80500d, #ffc178);
 }
 
 .sci-captain-label.sci-captain-missing i {
-  color: #ffa726;
+  color: light-dark(#80500d, #ffc178);
 }
 
 /* Captain combatant row - crown icon next to name */
@@ -64,8 +103,8 @@
 }
 
 .sci-captain-icon {
-  color: gold;
-  font-size: 0.6em;
+  color: light-dark(#775408, #ffd76e);
+  font-size: var(--font-size-11);
   display: flex;
   align-items: center;
   text-shadow: 0 0 2px rgba(0, 0, 0, 0.6);
@@ -84,19 +123,19 @@
 .sci-captain-toggle:hover,
 .sci-captain-toggle:focus-visible,
 .sci-captain-toggle.active {
-  color: gold;
+  color: light-dark(#775408, #ffd76e);
   opacity: 1;
 }
 
 /* Dead captain combatant row */
 .sci-combatant-group .group-children li.combatant.sci-captain.sci-captain-dead .token-name .name,
 .sci-combatant-group .group-children li.combatant.sci-captain.sci-captain-dead .combatant-name .name {
-  color: #cc3333;
+  color: light-dark(#99312c, #ff9289);
   text-decoration: line-through;
 }
 
 .sci-combatant-group .group-children li.combatant.sci-captain.sci-captain-dead .sci-captain-icon {
-  color: #cc3333;
+  color: light-dark(#99312c, #ff9289);
 }
 
 /* ========================================================================== */
@@ -136,7 +175,7 @@
 /* Clear Morale button on group header */
 .group-controls .group-morale-clear:hover i,
 .group-controls .group-morale-clear:focus-visible i {
-  color: #ffa726;
+  color: light-dark(#80500d, #ffc178);
 }
 
 /* ========================================================================== */

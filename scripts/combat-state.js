@@ -44,6 +44,8 @@ export async function updateMembers(combat, changes, options = {}) {
   const activeId = combat.current?.combatantId ?? combat.combatant?.id;
   const result = await combat.updateEmbeddedDocuments("Combatant", changes, {
     ...options, [INTERNAL_UPDATE]: true, turnEvents: false, sciActiveCombatantId: activeId,
+    ...(changes.length > 1 && changes.every(change => "initiative" in change && !("defeated" in change))
+      ? { sciInitiativeBatch: foundry.utils.randomID() } : {}),
   });
   refreshCombatOrder(combat, activeId);
   if (combat._source && combat.turn !== combat._source.turn) {

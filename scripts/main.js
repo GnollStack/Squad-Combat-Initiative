@@ -35,6 +35,8 @@ import { GroupManager, INITIATIVE_UPDATE_OPTION, UNGROUPED } from "./group-manag
 import { overrideRollMethods } from "./rolling-overrides.js";
 import { registerEncounterSquads } from "./encounter-squads.js";
 import { registerCarouselSquads } from "./carousel-squads.js";
+import { organizeSquadSettings } from "./settings.js";
+import { registerAppearanceMenu, refreshAppearance } from "./card-appearance.js";
 import { registerCarouselMenu } from "./carousel-settings.js";
 import { MoraleManager, DISCIPLINE } from "./morale.js";
 import { isMutationAuthority, registerMutationAuthority } from "./mutation-authority.js";
@@ -52,7 +54,9 @@ Hooks.once("init", () => {
   registerSettings();
   registerMutationAuthority();
   registerDiagnosticsSocket();
+  registerAppearanceMenu();
   registerCarouselMenu();
+  Hooks.on("renderSettingsConfig", organizeSquadSettings);
   // dnd5e builds its status registry from conditionTypes at i18nInit, after every init hook.
   if (CONFIG.DND5E?.conditionTypes && !("fleeing" in CONFIG.DND5E.conditionTypes)) {
     CONFIG.DND5E.conditionTypes.fleeing = { name: "SCI.Effect.Fleeing", img: "icons/svg/terror.svg" };
@@ -60,6 +64,7 @@ Hooks.once("init", () => {
 });
 
 Hooks.once("ready", async () => {
+  refreshAppearance();
   try {
     await migrateLegacySettings();
   } catch (err) {
@@ -210,15 +215,15 @@ Hooks.on("updateCombat", onUpdateCombat);
  */
 Hooks.on("getCombatTrackerContextOptions", (_app, options) => {
   if (canManageGroups()) options.push({
-    name: "SCI.Card.Assign", icon: '<i class="fas fa-users"></i>',
-    condition: li => !!li?.dataset?.combatantId,
-    callback: li => promptAssignment(_app.viewed, [li.dataset.combatantId]),
+    label: "SCI.Card.Assign", icon: '<i class="fas fa-users"></i>',
+    visible: li => !!li?.dataset?.combatantId,
+    onClick: (_event, li) => promptAssignment(_app.viewed, [li.dataset.combatantId]),
   });
   options.push(
     {
-      name: "SCI.ContextMenu.SetCaptain",
+      label: "SCI.ContextMenu.SetCaptain",
       icon: '<i class="fas fa-crown" style="color: gold;"></i>',
-      condition: (li) => {
+      visible: (li) => {
         if (!canManageGroups()) return false;
         const combatantId = li.dataset.combatantId;
         const combat = _app.viewed;
@@ -229,7 +234,7 @@ Hooks.on("getCombatTrackerContextOptions", (_app, options) => {
         const meta = combat.getFlag(MODULE_ID, `groups.${groupId}`) ?? {};
         return meta.captainId !== combatantId;
       },
-      callback: async (li) => {
+      onClick: async (_event, li) => {
         const combatantId = li.dataset.combatantId;
         const combat = _app.viewed;
         if (!combat) return;
@@ -239,9 +244,9 @@ Hooks.on("getCombatTrackerContextOptions", (_app, options) => {
       },
     },
     {
-      name: "SCI.ContextMenu.RemoveCaptain",
+      label: "SCI.ContextMenu.RemoveCaptain",
       icon: '<i class="fas fa-crown" style="opacity: 0.4;"></i>',
-      condition: (li) => {
+      visible: (li) => {
         if (!canManageGroups()) return false;
         const combatantId = li.dataset.combatantId;
         const combat = _app.viewed;
@@ -252,7 +257,7 @@ Hooks.on("getCombatTrackerContextOptions", (_app, options) => {
         const meta = combat.getFlag(MODULE_ID, `groups.${groupId}`) ?? {};
         return meta.captainId === combatantId;
       },
-      callback: async (li) => {
+      onClick: async (_event, li) => {
         const combatantId = li.dataset.combatantId;
         const combat = _app.viewed;
         if (!combat) return;
@@ -262,9 +267,9 @@ Hooks.on("getCombatTrackerContextOptions", (_app, options) => {
       },
     },
     {
-      name: "SCI.ContextMenu.RallyMorale",
+      label: "SCI.ContextMenu.RallyMorale",
       icon: '<i class="fas fa-hand-fist"></i>',
-      condition: (li) => {
+      visible: (li) => {
         if (!canManageGroups()) return false;
         try { if (!game.settings.get(MODULE_ID, "moraleEnabled")) return false; } catch { return false; }
         const combatantId = li.dataset.combatantId;
@@ -274,7 +279,7 @@ Hooks.on("getCombatTrackerContextOptions", (_app, options) => {
         const groupId = combatant?.getFlag(MODULE_ID, "groupId");
         return groupId && groupId !== "ungrouped" && combatant.getFlag(MODULE_ID, "moraleStatus") === "failed";
       },
-      callback: async (li) => {
+      onClick: async (_event, li) => {
         const combatantId = li.dataset.combatantId;
         const combat = _app.viewed;
         if (!combat) return;
@@ -287,9 +292,9 @@ Hooks.on("getCombatTrackerContextOptions", (_app, options) => {
       },
     },
     {
-      name: "SCI.ContextMenu.ClearMorale",
+      label: "SCI.ContextMenu.ClearMorale",
       icon: '<i class="fas fa-broom"></i>',
-      condition: (li) => {
+      visible: (li) => {
         if (!canManageGroups()) return false;
         try { if (!game.settings.get(MODULE_ID, "moraleEnabled")) return false; } catch { return false; }
         const combatantId = li.dataset.combatantId;
@@ -298,7 +303,7 @@ Hooks.on("getCombatTrackerContextOptions", (_app, options) => {
         const combatant = combat.combatants.get(combatantId);
         return !!combatant?.getFlag(MODULE_ID, "moraleStatus");
       },
-      callback: async (li) => {
+      onClick: async (_event, li) => {
         const combatantId = li.dataset.combatantId;
         const combat = _app.viewed;
         if (!combat) return;
@@ -405,7 +410,12 @@ Hooks.on("renderChatMessageHTML", (_message, html) => {
   if (!element) return;
 
   const btn = element.querySelector(".sci-morale-roll-btn");
-  if (!btn) return;
+  if (!btn || !game.user?.isGM) return;
+  if (!btn.dataset.promptId) {
+    btn.disabled = true;
+    btn.dataset.tooltipText = game.i18n.localize("SCI.Card.NoRemaining");
+    return;
+  }
 
   btn.addEventListener("click", async (ev) => {
     ev.preventDefault();
@@ -419,7 +429,12 @@ Hooks.on("renderChatMessageHTML", (_message, html) => {
       return;
     }
 
-    await MoraleManager.rollMorale(combat, groupId);
+    if (btn.disabled || !btn.dataset.promptId) return;
+    btn.disabled = true;
+    try {
+      const result = await MoraleManager.checkRemaining(combat, groupId, btn.dataset.promptId);
+      if (!result) ui.notifications.info(game.i18n.localize("SCI.Card.NoRemaining"));
+    } catch (error) { ui.notifications.error(error.message); }
   });
 });
 
@@ -429,7 +444,7 @@ Hooks.on("renderChatMessageHTML", (_message, html) => {
 
 Hooks.on("renderCombatTracker", (app, html, data) => {
   const element = normalizeHtml(html);
-  renderBatcher.schedule(app, element);
+  renderBatcher.scheduleFallback(app, element);
   combatTrackerRendering(app, element);
 });
 

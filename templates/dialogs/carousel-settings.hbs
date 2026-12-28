@@ -1,6 +1,6 @@
 <div>
 {{#if notice}}<p class="notification warning">{{localize notice}}</p>{{/if}}
-<fieldset {{#unless available}}disabled{{/unless}}>
+<fieldset {{#unless available}}disabled{{/unless}}><legend>{{localize "SCI.Tools.Layout"}}</legend>
   <div class="form-group">
     <label for="sci-carousel-enabled">{{localize "SCI.Settings.CarouselSquadCards.Name"}}</label>
     <div class="form-fields"><input id="sci-carousel-enabled" type="checkbox" name="carouselSquadCards" {{#if values.carouselSquadCards}}checked{{/if}}></div>
@@ -30,6 +30,8 @@
     <div class="form-fields"><input id="sci-carousel-fade" type="checkbox" name="carouselFadeEdges" {{#if values.carouselFadeEdges}}checked{{/if}}></div>
     <p class="hint">{{localize "SCI.Settings.CarouselFadeEdges.Hint"}}</p>
   </div>
+  </fieldset>
+  <fieldset {{#unless available}}disabled{{/unless}}><legend>{{localize "SCI.Tools.Presentation"}}</legend>
   <div class="form-group">
     <label for="sci-carousel-preview">{{localize "SCI.Settings.CarouselPreviewCount.Name"}}</label>
     <div class="form-fields"><input id="sci-carousel-preview" type="number" name="carouselPreviewCount" min="0" max="6" step="1" value="{{values.carouselPreviewCount}}"></div>
@@ -49,6 +51,8 @@
     </select></div>
     <p class="hint">{{localize "SCI.Settings.CarouselDefeated.Hint"}}</p>
   </div>
+  </fieldset>
+  <fieldset {{#unless available}}disabled{{/unless}}><legend>{{localize "SCI.Tools.Information"}}</legend>
   <div class="form-group">
     <label for="sci-carousel-health">{{localize "SCI.Settings.CarouselShowHealth.Name"}}</label>
     <div class="form-fields"><input id="sci-carousel-health" type="checkbox" name="carouselShowHealth" {{#if values.carouselShowHealth}}checked{{/if}}></div>

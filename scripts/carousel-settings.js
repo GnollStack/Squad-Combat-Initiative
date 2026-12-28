@@ -56,6 +56,20 @@ function createSettingsApplication() {
       };
     }
 
+    _onRender(context, options) {
+      super._onRender(context, options);
+      const direction = this.element.querySelector("[name=carouselExpandDirection]");
+      if (!direction) return;
+      const update = () => {
+        for (const key of ["carouselMembersShown", "carouselMemberOrder", "carouselFadeEdges"]) {
+          const row = this.element.querySelector('[name="' + key + '"]')?.closest(".form-group");
+          if (row) row.hidden = direction.value === "cycle";
+        }
+      };
+      direction.addEventListener("change", update);
+      update();
+    }
+
     static async #onSubmit(_event, _form, formData) {
       if (carouselAvailability() !== "available") return;
       const values = formData.object;

@@ -4,12 +4,16 @@
  * @version Foundry V14+
  */
 
+import { newSquadColors } from "./card-appearance.js";
 import {
   MODULE_ID,
   logger,
   expandStore,
+  renderBatcher,
   isGM,
   normalizeHtml,
+  fitSquadDialog,
+  localizeEnumValue,
   buildInitiativeModeOptions,
   buildMoraleTriggerOptions,
   buildDisciplineOptions,
@@ -17,6 +21,7 @@ import {
   TEMPLATES,
   renderModuleTemplate,
 } from "./shared.js";
+import { planSquads } from "./auto-group.js";
 import { CombatEvents } from "./combat-events.js";
 import { isMutationAuthority } from "./mutation-authority.js";
 import { GroupManager } from "./group-manager.js";
@@ -88,12 +93,20 @@ export async function onUpdateCombat(combat, update) {
   const activeGroup = combat.combatant?.getFlag(MODULE_ID, "groupId");
   const manualPins = combat.getFlag(MODULE_ID, "groupManualOverrides") ?? {};
   const expanded = expandStore.load(combat.id);
+  let changed = false;
   for (const [id, group] of Object.entries(combat.getFlag(MODULE_ID, "groups") ?? {})) {
-    if (manualPins[id]) continue;
-    if (group.pinned || id === activeGroup) expanded.add(id); else expanded.delete(id);
+    const open = !!group.pinned || id === activeGroup;
+    if (manualPins[id] || expanded.has(id) === open) continue;
+    if (open) expanded.add(id); else expanded.delete(id);
+    changed = true;
   }
+  if (!changed) return;
   expandStore.save(combat.id, expanded);
-  if (ui.combat?.viewed?.id === combat.id) ui.combat.render();
+  // The normal turn update renders the tracker. If it already ran, refresh
+  // just the grouping on each view that still shows this fight.
+  for (const app of new Set([ui.combat, ui.combat?.popout])) {
+    if (app?.viewed === combat && app.element) renderBatcher.schedule(app, app.element);
+  }
 }
 
 /**
@@ -219,7 +232,7 @@ async function openCreateGroupDialog(originCombat = game.combat) {
     let combat = originCombat;
     const scene = canvas.scene;
     const selected = [...canvas.tokens.controlled];
-    const data = await promptGroupData(selected);
+    const data = await promptGroupData(selected, combat);
     if (!data?.name) {
       log.trace("User cancelled group creation");
       return;
@@ -252,7 +265,7 @@ async function openCreateGroupDialog(originCombat = game.combat) {
   }
 }
 
-async function openAutoGroupDialog(originCombat = game.combat) {
+export async function openAutoGroupDialog(originCombat = game.combat, squadId = null) {
   const log = logger.fn("openAutoGroupDialog");
 
   try {
@@ -262,8 +275,10 @@ async function openAutoGroupDialog(originCombat = game.combat) {
       return;
     }
 
-    const selectedCombatants = getSelectedCombatants(combat);
-    const data = await promptAutoGroupData(selectedCombatants.length, combat.combatants.size);
+    const selectedCombatants = squadId ? combat.combatants.filter(c => c.getFlag(MODULE_ID, "groupId") === squadId)
+      : getSelectedCombatants(combat);
+    if (squadId && !selectedCombatants.length) return;
+    const data = await promptAutoGroupData(combat, selectedCombatants, squadId);
     if (!data) {
       log.trace("User cancelled auto-grouping");
       return;
@@ -285,6 +300,7 @@ async function openAutoGroupDialog(originCombat = game.combat) {
       groupBy: data.groupBy,
       includeGrouped: data.includeGrouped,
       includeSingletons: data.includeSingletons,
+      maxSize: data.maxSize, presetId: data.presetId, expected: data.expected, excluded: data.excluded,
     });
 
     if (!result.groupsCreated) {
@@ -306,43 +322,88 @@ async function openAutoGroupDialog(originCombat = game.combat) {
 }
 
 function getSelectedCombatants(combat) {
-  const selectedTokenIds = new Set(canvas.tokens.controlled.map((token) => token.id));
+  const selectedTokenIds = new Set(canvas.tokens.controlled.map(token => token.document.uuid));
   if (!selectedTokenIds.size) return [];
-  return combat.combatants.filter((combatant) => selectedTokenIds.has(combatant.tokenId));
+  return combat.combatants.filter((combatant) => selectedTokenIds.has(combatant.token?.uuid));
 }
 
-async function promptAutoGroupData(selectedCount, combatantCount) {
+async function promptAutoGroupData(combat, selected, squadId) {
+  const selectedCount = selected.length;
+  const presets = Object.entries(GroupManager.getPresets()).map(([id, preset]) => ({ id, name: preset.name }));
   const content = await renderModuleTemplate(TEMPLATES.AUTO_GROUP, {
-    selectedScope: selectedCount > 0,
+    selectedScope: selectedCount > 0, presets, squadId,
     scopeSelectedLabel: game.i18n.format("SCI.Dialog.ScopeSelected", { count: selectedCount }),
-    scopeAllLabel: game.i18n.format("SCI.Dialog.ScopeAll", { count: combatantCount }),
+    scopeAllLabel: game.i18n.format("SCI.Dialog.ScopeAll", { count: combat.combatants.size }),
   });
-
+  let result;
   return foundry.applications.api.DialogV2.wait({
-    window: { title: game.i18n.localize("SCI.Dialog.AutoGroupTitle") },
-    content,
+    window: { title: game.i18n.localize("SCI.Dialog.AutoGroupTitle") }, content,
+    position: { width: 460 },
+    render: (_event, dialog) => {
+      const form = dialog.element;
+      const field = key => form.querySelector("#sci-auto-" + key);
+      const preview = field("preview");
+      const submit = form.querySelector('button[data-action="ok"]');
+      function updateSummary() {
+        const excluded = Array.from(preview.querySelectorAll("input:not(:checked)"), input => Number(input.value));
+        result.excluded = excluded;
+        const members = result.groups.filter((_, i) => !excluded.includes(i)).flatMap(g => g.members);
+        const old = new Set(members.map(m => m.getFlag(MODULE_ID, "groupId")).filter(id => id && id !== "ungrouped"));
+        const captains = members.filter(m => combat.getFlag(MODULE_ID, "groups." + m.getFlag(MODULE_ID,"groupId"))?.captainId === m.id);
+        const effects = members.filter(m => m.getFlag(MODULE_ID, "moraleStatus"));
+        field("outcome").textContent = game.i18n.format("SCI.Dialog.PlanTotal", {
+          groups: result.groups.length - excluded.length, members: members.length, skipped: result.source.length - members.length,
+        });
+        field("warning").textContent = old.size ? game.i18n.format("SCI.Dialog.PlanWarning", {
+          count: old.size, captains: captains.length, morale: effects.length,
+        }) : "";
+        if (submit) submit.disabled = !members.length;
+      }
+      function update() {
+        const options = {
+          scope: squadId ? "selected" : field("scope").value,
+          groupBy: field("group-by").value, includeGrouped: !!squadId || !field("skip-grouped").checked,
+          includeSingletons: field("singletons").checked, maxSize: Number(field("size").value),
+          presetId: field("preset")?.value ?? "",
+        };
+        preview.replaceChildren();
+        field("warning").textContent = "";
+        result = null;
+        if (!field("size").validity.valid) {
+          if (submit) submit.disabled = true;
+          field("outcome").textContent = game.i18n.localize("SCI.Errors.InvalidSize");
+          return;
+        }
+        const plan = planSquads(combat, { ...options, combatants: options.scope === "selected" ? selected : null });
+        result = { ...options, ...plan, expected: plan.signature };
+        plan.groups.forEach((bucket, index) => {
+          const line = document.createElement("label");
+          const check = document.createElement("input");
+          check.type = "checkbox";
+          check.checked = true;
+          check.value = String(index);
+          line.append(check, bucket.name + " (" + bucket.members.length + ") · " + localizeEnumValue("SCI.InitiativeModeName", bucket.mode));
+          line.dataset.tooltipText = bucket.members.map(m => m.name).join(", ");
+          preview.append(line);
+        });
+        updateSummary();
+      }
+      form.addEventListener("input", event => {
+        if (preview.contains(event.target)) updateSummary();
+        else update();
+        fitSquadDialog(dialog);
+      });
+      update();
+    },
     buttons: [
-      {
-        action: "ok",
-        label: "SCI.Tracker.AutoGroup",
-        icon: "fas fa-layer-group",
-        default: true,
-        callback: (event, button, dialog) => {
-          const form = dialog.element;
-          return {
-            scope: form.querySelector("#sci-auto-scope").value,
-            groupBy: form.querySelector("#sci-auto-group-by").value,
-            includeGrouped: !form.querySelector("#sci-auto-skip-grouped").checked,
-            includeSingletons: form.querySelector("#sci-auto-singletons").checked,
-          };
-        },
-      },
-      { action: "cancel", label: "SCI.Cancel", icon: "fas fa-times" },
+      { action: "ok", label: "SCI.Tracker.AutoGroup", default: true, callback: () => result },
+      { action: "cancel", label: "SCI.Cancel", callback: () => null },
     ],
   });
 }
 
-async function promptGroupData(selectedTokens) {
+async function promptGroupData(selectedTokens, combat) {
+  const defaultColor = newSquadColors(combat)[0];
   const moraleEnabled = game.settings.get(MODULE_ID, "moraleEnabled");
   const defaultMode = game.settings.get(MODULE_ID, "defaultInitiativeMode");
 
@@ -361,7 +422,7 @@ async function promptGroupData(selectedTokens) {
   const content = await renderModuleTemplate(TEMPLATES.GROUP_FORM, {
     name: game.i18n.localize("SCI.NewGroup"),
     img: "",
-    color: "#ffffff",
+    color: defaultColor,
     initModeOptions: buildInitiativeModeOptions(defaultMode),
     showCaptain: true,
     captainOptions,
@@ -389,7 +450,7 @@ async function promptGroupData(selectedTokens) {
           const result = {
             name: form.querySelector("#g-name").value.trim() || game.i18n.localize("SCI.NewGroup"),
             img: form.querySelector("#g-img").value.trim() || "",
-            color: form.querySelector("#g-color").value.trim() || "#000000",
+            color: form.querySelector("#g-color").value.trim() || defaultColor,
             hidden: form.querySelector("#g-hidden").checked || false,
             initiativeMode: form.querySelector("#g-init-mode").value,
             captainId: form.querySelector("#g-captain").value || null,
@@ -423,7 +484,7 @@ async function promptGroupData(selectedTokens) {
         const form = dialog.element;
         form.querySelector("#g-name").value = preset.name;
         form.querySelector("#g-img").value = preset.img ?? "";
-        form.querySelector("#g-color").value = preset.color ?? "#ffffff";
+        form.querySelector("#g-color").value = preset.color ?? defaultColor;
         form.querySelector("#g-init-mode").value = preset.initiativeMode;
         const moraleTriggerEl = form.querySelector("#g-morale-trigger");
         if (moraleTriggerEl && preset.moraleTrigger) moraleTriggerEl.value = preset.moraleTrigger;

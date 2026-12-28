@@ -58,12 +58,8 @@
 <h2 id="preview">Preview</h2>
 </div>
 <div style="text-align: center;">
-<a href="https://raw.githubusercontent.com/GnollStack/bakshis-bazaar-archives/main/squad-combat-initiative/images/squad-combat-initiative-squad-cards.png"><img width="300" height="1000" alt="Squad cards in the combat tracker" src="https://raw.githubusercontent.com/GnollStack/bakshis-bazaar-archives/main/squad-combat-initiative/images/squad-combat-initiative-squad-cards.png" style="max-width: 100%; height: auto;" decoding="async" /></a>
-<p><em>Squad cards in the combat tracker: initiative, captains, morale, and per-squad actions.</em></p>
-</div>
-<div style="text-align: center;">
-<a href="https://raw.githubusercontent.com/GnollStack/bakshis-bazaar-archives/main/squad-combat-initiative/images/squad-combat-initiative-carousel-squads.png"><img width="863" height="113" alt="Squad cards in Carousel Combat Tracker" src="https://raw.githubusercontent.com/GnollStack/bakshis-bazaar-archives/main/squad-combat-initiative/images/squad-combat-initiative-carousel-squads.png" style="max-width: 100%; height: auto;" loading="lazy" decoding="async" /></a>
-<p><em>Optional squad cards in <a href="https://foundryvtt.com/packages/combat-tracker-dock">Carousel Combat Tracker</a> by <a href="https://foundryvtt.com/creators/theripper93/">TheRipper93</a>: one card per squad, and the squad taking its turn opens up.</em></p>
+<a href="https://raw.githubusercontent.com/GnollStack/bakshis-bazaar-archives/main/squad-combat-initiative/images/squad-combat-initiative-card-styles.png"><img width="980" height="585" alt="Foundry, Banner and Classic squad cards in the combat tracker" src="https://raw.githubusercontent.com/GnollStack/bakshis-bazaar-archives/main/squad-combat-initiative/images/squad-combat-initiative-card-styles.png" style="max-width: 100%; height: auto;" decoding="async" /></a>
+<p><em>The same encounter in three styles, from a narrow squad stripe to tinted controls.</em></p>
 </div>
 <hr />
 <div style="text-align: center;">
@@ -72,9 +68,9 @@
 <ol>
 <li>Install and enable <strong>Squad Combat Initiative</strong> in your world.</li>
 <li>Start a D&amp;D 5e combat with several combatants.</li>
-<li>Use <strong>Add Group</strong> to create a group from selected canvas tokens, or create an empty group.</li>
-<li>Use <strong>Auto Group</strong> to group selected or all combatants by actor or disposition.</li>
-<li>Roll a group from its header. Members roll individually, and the group receives a calculated initiative.</li>
+<li>Use <strong>Add Squad</strong> to create a group from selected canvas tokens, or create an empty group.</li>
+<li>Open <strong>Auto Group</strong> to preview squads by actor or disposition. Set a maximum size or leave it blank, then uncheck any squads you want to skip.</li>
+<li>Roll a squad from its header. Members roll individually, and the group receives a calculated initiative.</li>
 </ol>
 <hr />
 <div style="text-align: center;">
@@ -96,12 +92,16 @@
 </thead>
 <tbody>
 <tr>
-<td>Add Group</td>
+<td>Add Squad</td>
 <td>Creates a custom group from selected canvas tokens or an empty group.</td>
 </tr>
 <tr>
 <td>Auto Group</td>
-<td>Groups selected or all combatants by actor or disposition.</td>
+<td>Preview squads, limit their size, and optionally apply a preset.</td>
+</tr>
+<tr>
+<td>More → Manage squad</td>
+<td>Add reinforcements, split, merge, regroup, select survivors, or save a preset.</td>
 </tr>
 <tr>
 <td>Drag and Drop</td>
@@ -113,12 +113,20 @@
 </tr>
 </tbody>
 </table>
-<p>Group metadata includes name, color, icon, hidden state, pinning, initiative mode, discipline, morale trigger, and captain assignment.</p>
+<p><strong>Running a changing encounter</strong></p>
+<ul>
+<li>Select tokens on the canvas and choose <strong>More → Manage squad → Add reinforcements</strong>. They can join combat and the squad together. Use <strong>Assign selected</strong> for combatants already in the encounter.</li>
+<li><strong>Split squad</strong> moves the members you check into a new squad with the same rules. A selected captain goes with them. Earlier casualties stay with the original squad.</li>
+<li><strong>Merge squads</strong> keeps the receiving squad’s settings and captain. If it has no captain, it takes the other squad’s captain. Starting strengths and casualty histories combine. The other squad is removed.</li>
+<li><strong>Regroup by type</strong> opens Auto Group for just this squad. This is useful after placing a mixed D&amp;D 5e Encounter. For example, a maximum size of six divides 24 guards into four squads. The preview shows who moves and warns about replaced squads. Hover over a proposed squad to see its members.</li>
+<li><strong>Select living members</strong> selects surviving tokens on the current scene. <strong>Save as preset</strong> copies the squad’s appearance and rules into the preset editor.</li>
+</ul>
+<p>Moving members clears their previous squad morale. Regrouping removes emptied source squads and their history. Use Merge when you want the combined casualty count to carry over. A member leaving Shared mode gets any replaced individual roll back before the new squad’s rules apply.</p>
 <div style="text-align: center;">
-<a href="https://raw.githubusercontent.com/GnollStack/bakshis-bazaar-archives/main/squad-combat-initiative/images/squad-combat-initiative-create-squad.png"><img width="400" height="740" alt="Create Group dialog with presets" src="https://raw.githubusercontent.com/GnollStack/bakshis-bazaar-archives/main/squad-combat-initiative/images/squad-combat-initiative-create-squad.png" style="max-width: 100%; height: auto;" loading="lazy" decoding="async" /></a>
-<p><em>The Create Group dialog, with its preset dropdown.</em></p>
+<a href="https://raw.githubusercontent.com/GnollStack/bakshis-bazaar-archives/main/squad-combat-initiative/images/squad-combat-initiative-create-squad.png"><img width="400" height="740" alt="Create Squad dialog with presets" src="https://raw.githubusercontent.com/GnollStack/bakshis-bazaar-archives/main/squad-combat-initiative/images/squad-combat-initiative-create-squad.png" style="max-width: 100%; height: auto;" loading="lazy" decoding="async" /></a>
+<p><em>The Create Squad dialog, with its preset dropdown.</em></p>
 </div>
-<p><strong>Group presets</strong> let you save a squad's configuration (name, icon, color, initiative mode, discipline, morale trigger) and reapply it from the Create Group dialog in any later combat. Tick <em>Save these settings as a preset</em> when creating a group, then pick it from the <em>Preset</em> dropdown next time. Use <strong>Presets</strong> in the tracker toolbar to create, edit, rename, or delete presets. Presets omit members, captains, rolls, visibility, and encounter morale state. The developer API supports the same operations.</p>
+<p><strong>Group presets</strong> let you save a squad's configuration (name, icon, color, initiative mode, discipline, morale trigger) and reapply it from the Create Squad dialog in any later combat. Tick <em>Save these settings as a preset</em> when creating a group, then pick it from the <em>Preset</em> dropdown next time. Use <strong>Presets</strong> in the tracker toolbar to create, edit, rename, or delete presets. Presets omit members, captains, rolls, visibility, and encounter morale state. The developer API supports the same operations.</p>
 </details>
 <p><a id="encounter-squads"></a></p>
 <details>
@@ -238,11 +246,13 @@
 <p><a id="group-header-controls"></a></p>
 <details>
 <summary><strong>Tracker controls, visibility, and display settings</strong></summary>
-<p><strong>Run the squad from its expanded card.</strong></p>
+<p><strong>Follow the turn from the squad card.</strong></p>
+<p>The active card shows the current member, how many eligible members follow that member in the squad, and the next visible squad or individual. Click the current member to center a visible token. Turn progress follows the tracker when you rewind, skip or reorder turns. Minimal cards keep the compact heading. When only part of a squad has rolled, a manager can see how many rolls remain.</p>
+<p>New squads start unpinned unless the world has saved a different preference. Existing squad pins stay as they were.</p>
 <p>Cards show the squad icon/color, name, prominent initiative, captain, member count, and morale summary when enabled. The mode sits beside the member count to save a row. Compact spacing retains labeled actions, and collapse hides members while retaining the summary and actions.</p>
 <div style="text-align: center;">
-<a href="https://raw.githubusercontent.com/GnollStack/bakshis-bazaar-archives/main/squad-combat-initiative/images/squad-combat-initiative-tracker-popout.png"><img width="300" height="922" alt="Squad cards in the tracker popout" src="https://raw.githubusercontent.com/GnollStack/bakshis-bazaar-archives/main/squad-combat-initiative/images/squad-combat-initiative-tracker-popout.png" style="max-width: 100%; height: auto;" loading="lazy" decoding="async" /></a>
-<p><em>The same cards in the tracker popout.</em></p>
+<a href="https://raw.githubusercontent.com/GnollStack/bakshis-bazaar-archives/main/squad-combat-initiative/images/squad-combat-initiative-card-themes.png"><img width="980" height="585" alt="GM views in dark and light themes alongside a light-theme player view with concealed NPC names" src="https://raw.githubusercontent.com/GnollStack/bakshis-bazaar-archives/main/squad-combat-initiative/images/squad-combat-initiative-card-themes.png" style="max-width: 100%; height: auto;" loading="lazy" decoding="async" /></a>
+<p><em>Each player keeps their Foundry theme. Here the GM can see the guards’ names and the player sees concealed names.</em></p>
 </div>
 <table>
 <thead>
@@ -257,7 +267,15 @@
 <td>Keep a group expanded during auto-collapse.</td>
 </tr>
 <tr>
-<td>More: Reset</td>
+<td>More → Manage squad</td>
+<td>Add reinforcements, split or merge squads, or save a preset.</td>
+</tr>
+<tr>
+<td>More → Morale overview</td>
+<td>Review morale and check members who still need a roll.</td>
+</tr>
+<tr>
+<td>More → Reset initiative</td>
 <td>Clear member initiatives and the squad score.</td>
 </tr>
 <tr>
@@ -285,20 +303,30 @@
 <td>Reroll morale for broken members, when morale is enabled.</td>
 </tr>
 <tr>
-<td>More: Clear Morale</td>
+<td>More → Clear morale</td>
 <td>Clear this squad's morale flags and effects.</td>
 </tr>
 <tr>
-<td>More: Delete</td>
+<td>More → Delete squad</td>
 <td>Delete the squad and clear its morale without deleting combatants.</td>
 </tr>
 </tbody>
 </table>
-<div style="text-align: center;">
-<a href="https://raw.githubusercontent.com/GnollStack/bakshis-bazaar-archives/main/squad-combat-initiative/images/squad-combat-initiative-squad-actions.png"><img width="300" height="268" alt="Squad actions and the More menu" src="https://raw.githubusercontent.com/GnollStack/bakshis-bazaar-archives/main/squad-combat-initiative/images/squad-combat-initiative-squad-actions.png" style="max-width: 100%; height: auto;" loading="lazy" decoding="async" /></a>
-<p><em>A squad's actions, with the More menu open.</em></p>
-</div>
 <p>Visible secondary controls provide pinning, token selection, visibility, and editing. The three-dot <strong>More</strong> menu occupies a fixed slot, so pinning does not wrap it onto another row. It closes when clicking or moving keyboard focus outside, pressing Escape, or choosing an action. Primary actions have labels; unavailable and pending actions cannot execute. Hover or focus an unavailable action to learn why, such as all members already having rolled or no living broken members to rally. Right-click also provides group actions.</p>
+<p><strong>Card Appearance</strong></p>
+<p>Open <strong>Configure Settings → Squad Combat Initiative → Combat tracker → Card Appearance</strong> to set the world’s card style. The preview stays in the dialog until you save. All players see the chosen style in their own Foundry theme.</p>
+<ul>
+<li><strong>Foundry</strong> (default) uses a narrow squad stripe, neutral controls and a warm outline for the active turn.</li>
+<li><strong>Banner</strong> adds a wash of squad color behind the heading.</li>
+<li><strong>Classic</strong> gives the border, initiative score and controls a stronger tint.</li>
+</ul>
+<p>Adjust <strong>Squad color intensity</strong> or open <strong>Customize colors</strong> to override the card border, active turn and header tint. Use the arrow beside one color to return it to Automatic. <strong>Restore defaults</strong> resets the preview. Choose <strong>Save Changes</strong> to apply it.</p>
+<div style="text-align: center;">
+<a href="https://raw.githubusercontent.com/GnollStack/bakshis-bazaar-archives/main/squad-combat-initiative/images/squad-combat-initiative-card-appearance.png"><img width="984" height="737" alt="Card Appearance settings with the color controls and live preview in dark and light themes" src="https://raw.githubusercontent.com/GnollStack/bakshis-bazaar-archives/main/squad-combat-initiative/images/squad-combat-initiative-card-appearance.png" style="max-width: 100%; height: auto;" loading="lazy" decoding="async" /></a>
+<p><em>Preview your changes and choose <strong>Save Changes</strong> to apply them to the world.</em></p>
+</div>
+<p><strong>New squad colors</strong> offers the Muted and Original palettes. New squads use a free color when possible. Existing squads and saved presets keep their colors. Edit a squad to change its individual accent. Appearance also applies to the module’s Carousel cards and new chat cards.</p>
+<p>On a narrow tracker, action icons give way to the labels. Controls can move to another line when they need more room.</p>
 <p>In <strong>Configure Settings → Squad Combat Initiative</strong>, <strong>GM Squad Card Detail</strong> is saved independently for each GM or Assistant in the current world and applies to both sidebar and popout:</p>
 <table>
 <thead>
@@ -322,10 +350,6 @@
 </tr>
 </tbody>
 </table>
-<div style="text-align: center;">
-<a href="https://raw.githubusercontent.com/GnollStack/bakshis-bazaar-archives/main/squad-combat-initiative/images/squad-combat-initiative-settings.png"><img width="780" height="680" alt="Squad Combat Initiative settings" src="https://raw.githubusercontent.com/GnollStack/bakshis-bazaar-archives/main/squad-combat-initiative/images/squad-combat-initiative-settings.png" style="max-width: 100%; height: auto;" loading="lazy" decoding="async" /></a>
-<p><em>The module's settings, including GM Squad Card Detail and the Carousel Settings button.</em></p>
-</div>
 <p>All levels retain the icon/color accent, hidden-squad indicator, controls, and individual member rows with their badges. Changing detail does not change another user's view or squad data. Display settings refresh open trackers without a reload.</p>
 <p>GMs and Assistants can <strong>click the squad title to rename it directly</strong>. Press Enter or click away to save; Escape cancels. Names must contain text and may be up to 200 characters. Click the <strong>squad icon</strong> to choose a new image with Foundry's image picker. Both controls are keyboard accessible and available at every detail level. These edits change only the squad's appearance and keep their originating encounter when another tracker is selected.</p>
 <p>Expansion state is saved per user and combat. Optional auto-collapse keeps the active squad visible and respects pinned squads. Hovering a squad can highlight its visible tokens.</p>
@@ -346,10 +370,6 @@
 <tr>
 <td>Tracker Only</td>
 <td>Group visibility controls combat tracker visibility only.</td>
-</tr>
-<tr>
-<td>None</td>
-<td>Leaves Foundry and token visibility behavior independent.</td>
 </tr>
 </tbody>
 </table>
@@ -394,6 +414,9 @@ DC:   10 + casualty count
 </tbody>
 </table>
 <p>Morale can be triggered manually, by casualty threshold, by captain death, or per-turn when an eligible combatant starts its turn. Combatants that already have morale status are skipped by auto-checks until morale is cleared or rallied.</p>
+<p><strong>Morale overview</strong></p>
+<p>Click the morale summary or choose <strong>More → Morale overview</strong>. Check starting strength, casualties, DC, confidence and each living member’s status. <strong>Check remaining</strong> rolls only unchecked survivors. The casualty prompt uses that same rule. <strong>Morale</strong> on the main card still rolls for every living member.</p>
+<p><strong>Select broken</strong> selects survivors who failed. <strong>Select fleeing</strong> narrows that to members with an active Fleeing effect from this squad’s combat. You decide where to move them. Linked tokens share actor conditions, while each morale result keeps its own source.</p>
 <h4 id="outcomes-and-cleanup">Outcomes and cleanup</h4>
 <p>The failure effect is configurable:</p>
 <table>
@@ -432,7 +455,7 @@ DC:   10 + casualty count
 <summary><strong>Carousel Combat Tracker squad cards</strong></summary>
 <p><strong>Turn a long carousel into one card per squad.</strong></p>
 <p><a href="https://foundryvtt.com/packages/combat-tracker-dock">Carousel Combat Tracker</a> by <a href="https://foundryvtt.com/creators/theripper93/">TheRipper93</a> is a separate module, and this feature builds on it. SCI doesn't include or change any of its files.</p>
-<p>With Carousel enabled, go to <strong>Configure Settings → Squad Combat Initiative → Carousel Settings</strong> and tick <strong>Show squad cards in the carousel</strong>. Each squad collapses to one card, and the squad taking its turn opens up with the current member in view. Ungrouped combatants keep their normal portraits. If Carousel isn't enabled in the world, the button is greyed out and says why.</p>
+<p>With Carousel enabled, go to <strong>Configure Settings → Squad Combat Initiative → Carousel Settings</strong> and tick <strong>Show squad cards in the carousel</strong>. Each squad collapses to one card, and the squad taking its turn opens up with the current member in view. Ungrouped combatants keep their normal portraits. If Carousel isn't enabled in the world, the button is greyed out and says why. Carousel can slow initiative rolls in large encounters even with squad cards off.</p>
 <table>
 <thead>
 <tr>
@@ -603,7 +626,7 @@ DC:   10 + casualty count
 <summary><strong>Recipe: guards with a captain</strong></summary>
 <ol>
 <li>Select the guard tokens.</li>
-<li>Click <strong>Add Group</strong>.</li>
+<li>Click <strong>Add Squad</strong>.</li>
 <li>Name the group &quot;North Gate Patrol&quot;.</li>
 <li>Assign the sergeant as captain.</li>
 <li>Set initiative mode to <strong>Captain</strong>.</li>
@@ -685,7 +708,7 @@ DC:   10 + casualty count
 </tr>
 <tr>
 <td><a href="https://foundryvtt.com/packages/combat-tracker-dock">Carousel Combat Tracker</a> by <a href="https://foundryvtt.com/creators/theripper93/">TheRipper93</a></td>
-<td>Optional; tested with 5.0.3</td>
+<td>Optional; tested with 5.1.1</td>
 </tr>
 </tbody>
 </table>
@@ -701,7 +724,7 @@ DC:   10 + casualty count
 <p><strong>Foundry VTT:</strong> v14 only, build 14.367 or later; verified on <strong>14.371</strong>. Foundry V13 worlds should stay on the final 13.x module release.</p>
 <p><strong>Game system:</strong> <strong>dnd5e</strong> 6.0.6 or later; verified on <strong>6.1.2</strong>. Worlds on dnd5e 5.x should stay on module version 14.3.0, the last release that supports them.</p>
 <p><strong>Required modules:</strong> <strong>libWrapper</strong>, for group ordering and group-aware <strong>Roll All</strong> and <strong>Roll NPCs</strong>. Keep it enabled.</p>
-<p><strong>Optional modules:</strong> <a href="https://foundryvtt.com/packages/combat-tracker-dock">Carousel Combat Tracker</a> by <a href="https://foundryvtt.com/creators/theripper93/">TheRipper93</a>, tested with <strong>5.0.3</strong>, for squad cards in the carousel. SCI works without it. If a future Carousel version changes what SCI relies on, you get the normal carousel instead.</p>
+<p><strong>Optional modules:</strong> <a href="https://foundryvtt.com/packages/combat-tracker-dock">Carousel Combat Tracker</a> by <a href="https://foundryvtt.com/creators/theripper93/">TheRipper93</a>, tested with <strong>5.1.1</strong>, for squad cards in the carousel. SCI works without it. If a future Carousel version changes what SCI relies on, you get the normal carousel instead.</p>
 <hr />
 <div style="text-align: center;">
 <h2 id="developer-api">Developer API</h2>
@@ -727,6 +750,7 @@ api.saveGroupPreset(name, data)
 api.updateGroupPreset(presetId, data)
 api.deleteGroupPreset(presetId)
 </code></pre>
+<p>Auto Group also accepts <code>maxSize</code> (0 for unlimited, otherwise an integer of at least 2) and <code>presetId</code>. Presets supply appearance and rules. Actor or disposition names still identify each proposed squad.</p>
 <h4 id="initiative-captain-and-visibility">Initiative, captain, and visibility</h4>
 <pre><code class="language-javascript">api.rollGroupInitiative(combat, groupId, options)
 api.skipGroupTurn(combat, groupId)

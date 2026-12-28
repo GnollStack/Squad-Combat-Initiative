@@ -1,3 +1,4 @@
+import { newSquadColors } from "./card-appearance.js";
 import { MODULE_ID, TEMPLATES, renderModuleTemplate, buildInitiativeModeOptions, buildDisciplineOptions, buildMoraleTriggerOptions } from "./shared.js";
 import { GroupManager } from "./group-manager.js";
 
@@ -34,11 +35,11 @@ export async function openPresetManager() {
   });
 }
 
-async function editPreset(id = null) {
-  const preset = id ? GroupManager.getPresets()[id] : {};
+export async function editPreset(id = null, initial = null) {
+  const preset = id ? GroupManager.getPresets()[id] : initial ?? {};
   if (!preset) return ui.notifications.warn(game.i18n.localize("SCI.Errors.StaleDocument"));
   const content = await renderModuleTemplate(TEMPLATES.GROUP_FORM, {
-    name: preset.name ?? "", img: preset.img ?? "icons/svg/combat.svg", color: preset.color ?? "#7b68ee",
+    name: preset.name ?? "", img: preset.img ?? "icons/svg/combat.svg", color: preset.color ?? newSquadColors()[0],
     initModeOptions: buildInitiativeModeOptions(preset.initiativeMode ?? game.settings.get(MODULE_ID, "defaultInitiativeMode")),
     moraleEnabled: true, moraleTriggerOptions: buildMoraleTriggerOptions(preset.moraleTrigger ?? "both"),
     disciplineOptions: buildDisciplineOptions(preset.discipline ?? "standard"),
@@ -61,8 +62,14 @@ async function editPreset(id = null) {
   try {
     if (data) {
       if (id) await GroupManager.updatePreset(id, data);
-      else await GroupManager.savePreset(data.name, data);
+      else {
+        const existing = Object.values(GroupManager.getPresets()).some(p => p.name === data.name.trim());
+        if (existing && !await foundry.applications.api.DialogV2.confirm({
+          window: { title: game.i18n.localize("SCI.Card.ReplacePreset") },
+        })) return;
+        await GroupManager.savePreset(data.name, data);
+      }
     }
   } catch (error) { ui.notifications.error(error.message); }
-  void openPresetManager();
+  if (!initial) void openPresetManager();
 }

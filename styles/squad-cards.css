@@ -1,16 +1,48 @@
+/* Inherit from the world or an isolated preview. Compute the actual colors
+   on each card, where Foundry supplies the local application/interface theme. */
+[data-sci-style] {
+  --sci-card-radius: 4px;
+  --sci-heading-tone: transparent;
+  --sci-fill: 0%;
+  --sci-outline-strength: 0%;
+  --sci-glow: 0px;
+}
+[data-sci-style="banner"], [data-sci-style="classic"] {
+  --sci-heading-tone: initial;
+}
+[data-sci-style="classic"] {
+  --sci-card-radius: 8px;
+  --sci-fill: 16%;
+  --sci-outline-strength: 45%;
+  --sci-glow: 5px;
+}
+[data-sci-intensity="subtle"] { --sci-strength: 68%; --sci-wash: 11%; }
+[data-sci-intensity="normal"] { --sci-strength: 85%; --sci-wash: 17%; }
+[data-sci-intensity="strong"] { --sci-strength: 100%; --sci-wash: 24%; }
+
+.sci-squad-card, .sci-carousel-squad, .sci-chat-card, .combatant-portrait.sci-carousel-member {
+  --sci-surface: light-dark(var(--color-light-2), var(--color-cool-5));
+  --sci-text: var(--color-text-primary);
+  --sci-line: color-mix(in srgb, var(--sci-text) 18%, transparent);
+  --sci-accent: color-mix(in srgb, var(--sci-group-color, var(--group-color, #688394)) var(--sci-strength, 68%), var(--sci-surface));
+  --sci-edge: var(--sci-custom-border, color-mix(in srgb, var(--sci-accent) var(--sci-outline-strength, 0%), var(--sci-line)));
+  --sci-heading: color-mix(in srgb, var(--sci-custom-header, var(--sci-heading-tone, var(--sci-accent))) var(--sci-wash, 11%), transparent);
+  --sci-turn: var(--sci-custom-active, var(--color-warm-2, #c9593f));
+  --sci-current: color-mix(in srgb, var(--sci-turn) 9%, transparent);
+  --sci-well: color-mix(in srgb, var(--sci-accent) var(--sci-fill, 0%), transparent);
+}
+
 /* All card rules are scoped; core and dnd5e native groups retain their styling. */
 .sci-squad-card {
-  --sci-surface: var(--color-cool-5, #242832);
-  --sci-text: var(--color-text-primary, #e7e6e2);
   margin: 5px 0;
   padding: 0;
   color: var(--sci-text);
   background: var(--sci-surface);
-  border: 1px solid color-mix(in srgb, var(--group-color) 40%, transparent);
-  border-left: 4px solid var(--group-color);
-  border-radius: 8px;
+  border: 1px solid var(--sci-edge);
+  border-left: 3px solid var(--sci-accent);
+  border-radius: var(--sci-card-radius, 4px);
   list-style: none;
-  box-shadow: 0 2px 8px #0002;
+  box-shadow: none;
   overflow: visible;
 }
 .sci-squad-card .sci-card-heading {
@@ -20,8 +52,8 @@
   align-items: center;
   padding: 6px 7px;
   border: 0;
-  background: color-mix(in srgb, var(--group-color) 10%, transparent);
-  border-radius: 5px 5px 0 0;
+  background: var(--sci-heading);
+  border-radius: var(--sci-card-radius, 4px) var(--sci-card-radius, 4px) 0 0;
 }
 .sci-squad-card .sci-card-heading .token-image { width: 30px; height: 30px; object-fit: cover; border: 0; border-radius: 5px; }
 .sci-squad-card .sci-card-title { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
@@ -30,7 +62,7 @@
 .sci-squad-card .sci-card-heading .sci-icon-button { display: block; width: 30px; height: 30px; min-height: 0; margin: 0; padding: 0; border: 0; border-radius: 5px; background: transparent; }
 .sci-squad-card .sci-icon-button .token-image { display: block; margin: 0; }
 .sci-squad-card .sci-name-button:not(:disabled):hover { text-decoration: underline dotted; text-underline-offset: 3px; }
-.sci-squad-card .sci-icon-button:not(:disabled):hover { outline: 1px solid var(--group-color); outline-offset: 2px; }
+.sci-squad-card .sci-icon-button:not(:disabled):hover { outline: 1px solid var(--sci-accent); outline-offset: 2px; }
 .sci-squad-card .sci-group-name-edit { width: 100%; min-width: 0; height: auto; min-height: 0; margin: 0; padding: 0 2px; font: inherit; font-weight: 700; line-height: 1.3; color: inherit; }
 .sci-squad-card .group-numbers { font-size: 11px; opacity: .75; }
 .sci-squad-card .sci-card-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 6px; font-size: 11px; line-height: 1.3; }
@@ -38,8 +70,8 @@
 .sci-squad-card .group-initiative-value, .sci-squad-card .group-initiative-edit {
   width: 38px; min-height: 32px; margin: 0; padding: 2px; text-align: center;
   font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums;
-  color: inherit; background: color-mix(in srgb, var(--group-color) 16%, transparent);
-  border: 1px solid color-mix(in srgb, var(--group-color) 30%, transparent); border-radius: 6px;
+  color: inherit; background: var(--sci-well);
+  border: 1px solid transparent; border-radius: 4px;
 }
 .sci-squad-card .sci-collapse-toggle { width: 22px; min-height: 28px; padding: 2px; border: 0; background: transparent; color: inherit; }
 .sci-squad-card .sci-card-summary { display: flex; flex-wrap: wrap; gap: 2px 8px; padding: 3px 7px 5px; font-size: 11px; line-height: 1.3; }
@@ -54,42 +86,37 @@
   border: 1px solid color-mix(in srgb, currentColor 18%, transparent); border-radius: 4px;
   background: color-mix(in srgb, currentColor 5%, transparent);
 }
-.sci-squad-card .sci-primary-actions { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
-.sci-squad-card .sci-secondary-actions { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)) 28px; }
-.sci-squad-card .group-controls > .combat-button { min-width: 0; white-space: nowrap; }
-.sci-squad-card .group-controls > .combat-button > span { overflow: hidden; text-overflow: ellipsis; }
 .sci-squad-card .group-controls > .combat-button > i { flex: 0 0 auto; margin: 0; }
-.sci-squad-card .sci-primary-actions .combat-button { background: color-mix(in srgb, var(--group-color) 18%, transparent); font-weight: 600; }
-.sci-squad-card button:not(:disabled):not([aria-disabled="true"]):hover, .sci-squad-card summary:hover { background: color-mix(in srgb, var(--group-color) 30%, transparent); }
+.sci-squad-card .sci-primary-actions .combat-button { background: color-mix(in srgb, var(--sci-accent) var(--sci-fill, 0%), color-mix(in srgb, currentColor 4%, transparent)); font-weight: 600; }
+.sci-squad-card button:not(:disabled):not([aria-disabled="true"]):hover, .sci-squad-card summary:hover { background: color-mix(in srgb, currentColor 11%, transparent); }
 .sci-squad-card button:is(:disabled, [aria-disabled="true"]) { cursor: default; opacity: .4; }
 .sci-squad-card [aria-busy="true"] { cursor: progress; }
-.sci-squad-card button:focus-visible, .sci-squad-card summary:focus-visible, .sci-squad-card input:focus-visible { outline: 2px solid var(--group-color); outline-offset: 2px; }
-.sci-squad-card .sci-more { position: relative; min-width: 0; margin: 0; }
+.sci-squad-card button:focus-visible, .sci-squad-card summary:focus-visible, .sci-squad-card input:focus-visible { outline: 2px solid var(--color-text-primary); outline-offset: 2px; }
+.sci-squad-card .sci-more { flex: 0 0 28px; position: relative; min-width: 0; margin: 0; }
 .sci-squad-card .sci-more > summary { display: flex; align-items: center; justify-content: center; cursor: pointer; list-style: none; border: 1px solid color-mix(in srgb, currentColor 18%, transparent); border-radius: 4px; padding: 3px; font-size: 13px; min-height: 26px; height: 100%; box-sizing: border-box; background: color-mix(in srgb, currentColor 5%, transparent); }
 .sci-squad-card .sci-more > summary::marker, .sci-squad-card .sci-more > summary::-webkit-details-marker { display: none; content: ""; }
 .sci-squad-card .sci-more > summary::before, .sci-squad-card .sci-more > summary::after { display: none; }
 .sci-squad-card .sci-more > summary > i { margin: 0; }
-.sci-squad-card .sci-more > div { position: absolute; right: 0; top: 100%; z-index: 20; display: grid; gap: 5px; min-width: 170px; padding: 8px; background: var(--sci-surface); border: 1px solid var(--group-color); border-radius: 6px; box-shadow: 0 5px 14px #0005; }
+.sci-squad-card .sci-more > div { position: absolute; right: 0; top: 100%; z-index: 20; display: grid; gap: 5px; min-width: 170px; padding: 8px; background: var(--sci-surface); border: 1px solid var(--sci-edge); border-radius: 6px; box-shadow: 0 5px 14px #0005; }
 .sci-squad-card .sci-more:not([open]) > div { display: none; }
 .sci-squad-card .collapsible-content { display: block; }
 .sci-squad-card.collapsed > .collapsible-content { display: none; }
 .sci-squad-card.collapsed.sci-hover-expanded > .collapsible-content { display: block; }
 .sci-squad-card .group-children { margin: 0; padding: 0; list-style: none; }
-.sci-squad-card .group-children > li { border-top: 1px solid color-mix(in srgb, var(--group-color) 15%, transparent); }
+.sci-squad-card .group-children > li { border-top: 1px solid var(--sci-line); }
 .sci-squad-card .no-members { padding: 12px; font-size: 12px; opacity: .7; }
-.sci-squad-card .group-children > .active { background: color-mix(in srgb, var(--group-color) 20%, transparent); }
-.sci-squad-card.sci-active-group { box-shadow: 0 0 0 1px var(--group-color), 0 3px 12px #0003; }
+.sci-squad-card.sci-active-group { box-shadow: 0 0 0 1px color-mix(in srgb, var(--sci-accent) var(--sci-outline-strength, 0%), transparent); }
 .sci-squad-card.sci-hidden { border-style: dashed; }
 .sci-squad-card.sci-hidden .sci-card-heading { opacity: .65; }
-.sci-squad-card .pinned { color: var(--group-color); }
+.sci-squad-card .pinned { color: color-mix(in srgb, var(--sci-accent) 30%, var(--sci-text)); }
 .sci-squad-card .sci-member-action { display: inline-flex; width: 22px; height: 24px; padding: 2px; margin: 0; align-items: center; justify-content: center; font-size: 11px; border: 0; color: inherit; background: transparent; }
 .sci-squad-card .sci-captain .token-name { font-weight: 700; }
-.sci-squad-card .sci-morale-passed { color: #6ead74; }
-.sci-squad-card .sci-morale-failed { color: #e99b63; }
+.sci-squad-card .sci-morale-passed { color: light-dark(#20613d, #8ed59c); }
+.sci-squad-card .sci-morale-failed { color: light-dark(#942e1e, #ffac77); }
 .sci-ungrouped-drop { border: 1px dashed currentColor; border-radius: 6px; padding: 10px; margin: 8px 0; text-align: center; font-size: 12px; opacity: .7; list-style: none; }
 .sci-ungrouped-drop.sci-drop-active, .sci-squad-card.sci-drop-active { outline: 2px solid var(--color-text-hyperlink, #9d85ff); outline-offset: 2px; opacity: 1; }
 .sci-tracker-toolbar { display: flex; flex-wrap: wrap; gap: 5px; padding: 5px 0; }
-.sci-tracker-toolbar button { flex: 1 1 auto; font-size: 12px; min-height: 30px; }
+.sci-tracker-toolbar button { font-size: 12px; min-height: 30px; }
 .sci-preset-list { display: grid; gap: 8px; }
 .sci-preset-row { display: grid; grid-template-columns: 1fr auto auto; gap: 8px; align-items: center; }
 .sci-preset-row strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -100,5 +127,184 @@
 .sci-group-form .sci-icon-input input { flex: 1; }
 .sci-group-form .sci-icon-input button { flex: 0 0 32px; }
 .sci-squad-card .sci-secondary-actions { border-bottom: 1px solid color-mix(in srgb, currentColor 10%, transparent); }
-.theme-light .sci-squad-card, [data-theme="light"] .sci-squad-card { --sci-surface: var(--color-light-2, #f1ece4); --sci-text: var(--color-text-primary, #302c27); }
 @media (prefers-reduced-motion: reduce) { .sci-squad-card * { transition: none !important; } }
+
+.sci-squad-card .sci-turn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 7px;
+  font-size: var(--font-size-12);
+  background: color-mix(in srgb, var(--sci-accent) var(--sci-fill, 0%), var(--sci-current));
+}
+.sci-squad-card .sci-turn > * {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.sci-squad-card .sci-turn > span { margin-left: auto; color: var(--color-text-secondary); }
+.sci-squad-card .sci-turn button, .sci-squad-card button.sci-morale-summary {
+  display: block;
+  padding: 2px;
+  height: auto;
+  min-height: 0;
+  text-align: left;
+  color: inherit;
+  font: inherit;
+  background: transparent;
+  border: 0;
+}
+.sci-squad-card .sci-turn button:hover, .sci-squad-card button.sci-morale-summary:hover { text-decoration: underline; }
+.sci-squad-card .sci-more > div { max-height: min(260px, 45vh); overflow-y: auto; }
+.sci-squad-card .sci-more.sci-open-up > div { top: auto; bottom: 100%; }
+.sci-squad-card .sci-more > div .combat-button { justify-content: flex-start; }
+.sci-settings { margin-block: 0 8px; min-width: 0; }
+.sci-settings legend, .sci-plan legend, #sci-carousel-settings legend { font-weight: 600; }
+.sci-settings .sci-inactive { opacity: .6; }
+.sci-settings:has(.form-group):not(:has(.form-group:not([hidden], .hidden))) { display: none; }
+.sci-tools, .sci-tools section, .sci-plan { display: grid; gap: 8px; min-width: 0; }
+.sci-tools [hidden], #sci-carousel-settings .form-group[hidden] { display: none; }
+.sci-tools select, .sci-tools input[type=text] { width: 100%; margin-top: 4px; }
+.sci-tools p, .sci-plan p { margin: 0; }
+.sci-plan p:empty { display: none; }
+.sci-tools .sci-list, #sci-auto-preview { max-height: min(28vh, 220px); overflow-y: auto; scrollbar-gutter: stable; }
+.sci-tools .sci-list > *, #sci-auto-preview > label, .sci-strength {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 6px;
+  word-break: normal; overflow-wrap: break-word;
+}
+.sci-tools .sci-list > div, .sci-strength { justify-content: space-between; }
+.sci-tools .sci-list > :nth-child(odd), #sci-auto-preview > :nth-child(odd) {
+  background: color-mix(in srgb, var(--color-text-primary) 6%, transparent);
+}
+.sci-tools .sci-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px; }
+.application:has(.sci-tools, .sci-plan, #g-name, #sci-prompt-input, [data-preset-action]) .window-content {
+  overflow-y: auto; min-height: 0; scrollbar-gutter: stable;
+}
+.application:has(.sci-tools, .sci-plan, #g-name, #sci-prompt-input, [data-preset-action]) .window-content > * { flex-shrink: 0; }
+
+/* Let long native names shrink before the initiative field. */
+.sci-squad-card .group-children .token-name { min-width: 0; }
+.sci-squad-card .group-children .combatant-controls { flex-wrap: wrap; column-gap: 0; row-gap: 2px; }
+.sci-squad-card .group-children .combatant-controls > button { padding-inline: 2px; margin-inline: 0; }
+.sci-squad-card .group-children .combatant-controls > button:last-child { min-width: 24px; width: 24px; }
+.sci-squad-card .group-children .combatant-controls .sci-member-action { width: 19px; min-width: 19px; }
+.sci-squad-card .sci-turn > button { display: flex; align-items: center; gap: 4px; }
+.sci-squad-card .sci-turn > button span { overflow: hidden; text-overflow: ellipsis; }
+.sci-squad-card .sci-turn > button strong { flex: none; }
+.sci-tools .sci-list > div strong { flex: none; }
+.sci-tools .sci-list > div span { min-width: 0; }
+.sci-squad-card img.token-image, .sci-carousel-squad-icon {
+  background-color: light-dark(rgb(35 28 24 / 48%), transparent);
+}
+dialog.application:has(.sci-tools, .sci-plan, #g-name, #sci-prompt-input, [data-preset-action], #sci-assignment, .sci-confirm) footer.form-footer,
+#sci-card-appearance footer.form-footer,
+#sci-carousel-settings footer.form-footer {
+  background: transparent;
+  padding: 10px 0 0;
+  border-top: 1px solid color-mix(in srgb, var(--color-text-primary) 20%, transparent);
+}
+.sci-settings .form-group { margin: 0; gap: 2px 8px; }
+.sci-settings .form-group .hint { margin: 0 0 5px; line-height: 1.3; }
+
+dialog.application:has(.sci-tools, .sci-plan, #g-name, #sci-prompt-input, [data-preset-action], #sci-assignment) {
+  max-height: calc(100dvh - 24px);
+}
+
+/* Keep words whole. The buttons wrap as units before any label has to wrap. */
+.sci-squad-card { container: sci-card / inline-size; }
+.sci-squad-card .group-controls > .combat-button {
+  flex: 1 0 auto;
+  min-width: 0;
+  max-width: 100%;
+  height: auto;
+  white-space: normal;
+  word-break: normal;
+  overflow-wrap: anywhere;
+}
+.sci-squad-card .group-controls > .combat-button > span { white-space: normal; line-height: 1.25; }
+.sci-squad-card .sci-more > div .combat-button { white-space: normal; text-align: left; }
+.sci-squad-card .sci-secondary-actions > .combat-button {
+  background: var(--sci-well);
+  border-color: transparent;
+}
+.sci-squad-card .sci-secondary-actions .pinned { border-color: var(--sci-edge); }
+@container sci-card (width < 272px) {
+  .sci-squad-card .group-controls > .combat-button > i { display: none; }
+  .sci-squad-card .group-controls > .combat-button { padding-inline: 4px; }
+}
+.sci-tracker-toolbar button, .sci-tools button, .sci-plan button,
+.sci-preset-row button, .sci-group-form button, .sci-settings button:not(.icon) {
+  white-space: normal;
+  height: auto;
+  word-break: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.25;
+  padding-block: 5px;
+}
+.sci-tracker-toolbar button { flex: 1 0 auto; max-width: 100%; }
+.sci-squad-card .sci-turn { flex-wrap: wrap; row-gap: 2px; }
+.sci-squad-card .sci-turn > button { justify-content: flex-start; flex: 1 1 max-content; max-width: 100%; }
+.sci-squad-card .sci-turn > span { flex: 0 1 auto; max-width: 100%; }
+.sci-squad-card .group-children > .active {
+  background: var(--sci-current);
+  position: relative;
+}
+.combat-sidebar .combat-tracker .sci-squad-card .group-children > .combatant.active {
+  background: var(--sci-current);
+}
+.combat-sidebar .combat-tracker .sci-squad-card .group-children > .combatant.active::before {
+  border-color: var(--sci-turn);
+}
+.sci-squad-card .sci-turn { border-inline-start: 2px solid var(--sci-turn); }
+.sci-squad-card .group-children .token-name > .name {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  line-height: 1.25;
+  height: auto;
+  white-space: normal;
+  word-break: normal;
+  overflow-wrap: break-word;
+  overflow: hidden;
+}
+.sci-squad-card .group-children .token-initiative { flex-shrink: 0; }
+
+#sci-card-appearance {
+  max-width: calc(100dvw - 16px);
+  max-height: calc(100dvh - 24px);
+}
+#sci-card-appearance > .window-content { overflow-y: auto; min-height: 0; scrollbar-gutter: stable; }
+#sci-card-appearance > .window-content > * { flex-shrink: 0; }
+#sci-card-appearance footer.form-footer { margin: 0; }
+#sci-card-appearance footer.form-footer > button { min-height: 32px; height: auto; }
+.sci-appearance-form color-picker[data-sci-auto] input[type=color] { opacity: .35; }
+.sci-appearance-form color-picker[data-sci-auto]:not(:focus-within)::after {
+  content: attr(data-sci-auto-label);
+  position: absolute;
+  inset-inline-start: 7px;
+  color: var(--color-text-secondary);
+  opacity: .8;
+  pointer-events: none;
+}
+.sci-appearance-form { display: grid; gap: 9px; grid-template-columns: minmax(0, 1fr); }
+.sci-appearance-form .form-group { display: grid; grid-template-columns: minmax(0, 4fr) minmax(165px, 5fr); gap: 5px 12px; margin: 0; }
+@media (width < 400px) {
+  .sci-appearance-form .form-group { grid-template-columns: minmax(0, 1fr); }
+}
+.sci-appearance-form .form-group > label { line-height: 1.25; }
+.sci-appearance-form .form-group > .form-fields { min-width: 0; }
+.sci-appearance-form color-picker { position: relative; min-width: 125px; align-items: center; }
+.sci-appearance-form details { border-block: 1px solid color-mix(in srgb, currentColor 20%, transparent); padding: 8px 0; }
+.sci-appearance-form details .form-group { margin-block: 7px; }
+.sci-appearance-form summary { cursor: pointer; font-weight: 600; }
+.sci-appearance-form .hint { margin: 0; line-height: 1.3; }
+.sci-appearance-form .sci-swatches { display: flex; gap: 4px; }
+.sci-appearance-form .sci-swatches span { flex: 1; height: 8px; border-radius: 2px; }
+.sci-appearance-preview .sci-squad-card { margin: 0; }
+.sci-appearance-preview .active { display: flex; justify-content: space-between; padding: 6px 12px; border: 1px solid var(--sci-turn); border-radius: 3px; }
+.sci-appearance-form [data-sci-reset] { justify-self: start; }

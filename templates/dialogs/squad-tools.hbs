@@ -1,0 +1,40 @@
+<div class="sci-tools">
+{{#if morale}}
+  <div class="sci-strength">
+    <strong>{{localize "SCI.Tools.Strength" living=living start=start}}</strong>
+    <span>{{discipline}}</span>
+  </div>
+  <p>{{localize "SCI.Tools.Math" dc=dc casualties=casualties bonus=bonus divisor=divisor}}</p>
+  {{#if fallen}}<p class="hint">{{localize "SCI.Tools.Fallen"}}</p>{{/if}}
+  <div class="sci-list">{{#each rows}}<div><span>{{name}}</span><strong>{{state}}</strong></div>{{/each}}</div>
+  <p class="hint">{{localize "SCI.Tools.Breakdown" holding=holding broken=broken unchecked=unchecked fleeing=fleeing}}</p>
+  {{#if hasBroken}}<p class="hint">{{localize "SCI.Tools.Expired"}}</p>{{/if}}
+  <div class="sci-pair">
+    <button type="button" data-morale="remaining" {{#unless unchecked}}disabled{{/unless}}>{{localize "SCI.Card.CheckRemaining"}}</button>
+    <button type="button" data-morale="rally" {{#unless broken}}disabled{{/unless}}>{{localize "SCI.Card.Rally"}}</button>
+    <button type="button" data-morale="broken" {{#unless broken}}disabled{{/unless}}>{{localize "SCI.Tools.SelectBroken"}}</button>
+    <button type="button" data-morale="fleeing" {{#unless fleeing}}disabled{{/unless}}>{{localize "SCI.Tools.SelectFleeing"}}</button>
+  </div>
+{{else}}
+  <label>{{localize "SCI.Tools.Operation"}}
+    <select name="operation">
+      <option value="reinforce">{{localize "SCI.Tools.Reinforce"}}</option>
+      {{#if split}}<option value="split">{{localize "SCI.Tools.Split"}}</option>{{/if}}
+      {{#if sources.length}}<option value="merge">{{localize "SCI.Tools.Merge"}}</option>{{/if}}
+      {{#if canRegroup}}<option value="regroup">{{localize "SCI.Tools.Regroup"}}</option>
+      <option value="living">{{localize "SCI.Tools.Living"}}</option>{{/if}}
+      <option value="preset">{{localize "SCI.Tools.Preset"}}</option>
+    </select>
+  </label>
+  <section data-roster="reinforce"><p class="hint">{{#if add}}{{reinforce}}{{else}}{{localize "SCI.Tools.SelectFirst"}}{{/if}}</p></section>
+  {{#if split}}<section data-roster="split" hidden>
+    <label>{{localize "SCI.Dialog.Name"}} <input name="splitName" type="text" maxlength="200" value="{{name}}"></label>
+    <p class="hint">{{localize "SCI.Tools.SplitInfo"}}</p>
+    <div class="sci-list">{{#each members}}<label><input type="checkbox" name="member" value="{{id}}" {{#if selected}}checked{{/if}}> {{name}}</label>{{/each}}</div>
+  </section>{{/if}}
+  {{#if sources.length}}<section data-roster="merge" hidden>
+    <label>{{localize "SCI.Tools.From"}}<select name="source">{{#each sources}}<option value="{{id}}">{{name}}</option>{{/each}}</select></label>
+    <p class="hint">{{localize "SCI.Tools.MergeInfo"}}</p>
+  </section>{{/if}}
+{{/if}}
+</div>

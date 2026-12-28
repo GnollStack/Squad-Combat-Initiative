@@ -101,7 +101,8 @@ test("Debug Logging Level off is reported but does not gate diagnostics", async 
 });
 
 test("clientEvidence reads a legacy expanded key without migrating it", () => {
-  const combat = { id: "combat", round: 1, turn: 0, combatant: null, turns: [], combatants: [], groups: [], getFlag: () => ({}) };
+  const member = { id: "member", visible: true, getFlag: (_id,key) => key==="groupId" ? "current" : null };
+  const combat = { id: "combat", round: 1, turn: 0, combatant: member, turns: [member], combatants: [member], groups: [], getFlag: () => ({current:{}}) };
   const { store, writes } = setup({ combat });
   store.set("squad-combat-initiative.expanded.combat", JSON.stringify(["legacy"]));
   store.set("squad-combat-initiative.expanded.world.player.combat", JSON.stringify(["current"]));
@@ -135,4 +136,57 @@ test("clientEvidence returns a reason instead of throwing, with no scene it stil
   const evidence = diagnosticsOf().clientEvidence();
   assert.equal(evidence.success, false);
   assert.match(evidence.reason, /broken combat/);
+});
+
+test("invisible members and stale card or expansion IDs cannot bypass local filtering", () => {
+  const member = { id: "withheld", visible: false, getFlag: (_id,key) => key==="groupId" ? "concealed" : null };
+  const combat = { id:"combat", combatant:member, turns:[member], combatants:[member], getFlag:()=>({concealed:{}}) };
+  const { store } = setup({combat});
+  store.set("squad-combat-initiative.expanded.world.player.combat", JSON.stringify(["concealed", "stale"]));
+  const cards = ["concealed","stale"].map(groupKey => ({
+    dataset:{groupKey}, classList:{contains:()=>false}, querySelector:()=>null,
+  }));
+  ui.combatDock = { element:{ querySelector:()=>({querySelectorAll:()=>cards}) } };
+  const d = diagnosticsOf();
+  for (const state of [combat, null]) {
+    game.combat = state;
+    const evidence = d.clientEvidence();
+    assert.equal(evidence.success, true);
+    assert.doesNotMatch(JSON.stringify(evidence), /withheld|concealed|stale/);
+  }
+});
+
+test("incomplete active status never opens a GM gate",()=>{
+  setup();
+  game.user.isGM=true;
+  delete game.user.active;
+  game.settings.get=()=>true;
+  assert.equal(diagnosticsOf().getAvailability().available,false);
+});
+
+test("local player evidence omits hidden squads, raw titles and manager morale",()=>{
+  const hidden={id:"secretTurn",hidden:true,getFlag:(_id,k)=>k==="groupId"?"secret":null};
+  const open={id:"openTurn",hidden:false,getFlag:(_id,k)=>k==="groupId"?"public":null};
+  const turns=[hidden,open];
+  const combat={id:"combat",round:1,turn:0,combatant:hidden,turns,combatants:turns,
+    getFlag:()=>({secret:{hidden:true,name:"Do not disclose"},public:{name:"Concealed title"}})};
+  setup({combat});
+  const d=diagnosticsOf();
+  const player=d.clientEvidence();
+  assert.equal(player.success,true);
+  assert.deepEqual(player.moduleState.combat.turnOrder,["openTurn"]);
+  assert.deepEqual(player.moduleState.combat.groups.map(g=>g.id),["public"]);
+  assert.doesNotMatch(JSON.stringify(player.moduleState.combat),/secret|Do not disclose|Concealed title|morale/i);
+  game.user.isGM=true;
+  const gm=d.clientEvidence();
+  assert.equal(gm.moduleState.combat.groups.length,2);
+  assert.match(JSON.stringify(gm),/Do not disclose/);
+});
+
+test("client evidence caps UTF-8 bytes even without combat or with oversized metadata",()=>{
+  setup();
+  game.user.name="界".repeat(6000);
+  const evidence=diagnosticsOf().clientEvidence();
+  assert.equal(evidence.success,false);
+  assert.ok(new TextEncoder().encode(JSON.stringify(evidence)).length<=16000);
 });

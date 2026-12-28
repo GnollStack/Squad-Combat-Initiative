@@ -23,7 +23,7 @@ test("skipped combat smoke checks never count as passed gameplay coverage", () =
 
 test("all literal UI and template localization keys exist", () => { assert.deepEqual(localizationFailures(), []); });
 test("configuration and persisted state have separate preset and diagnostic contracts", () => {
-  assert.equal(contract.settings.defaultGroupPinned.default, true);
+  assert.equal(contract.settings.defaultGroupPinned.default, false);
   assert.equal(contract.settings.groupPresets.type, "Object");
   assert.equal(contract.diagnostics.refreshClient, "client-refresh");
   assert.ok(contract.persistedFields.ActiveEffect.moraleCombatantUuid);

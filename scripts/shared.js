@@ -67,12 +67,14 @@ export const MODULE_ID = "squad-combat-initiative";
  */
 export const TEMPLATES = Object.freeze({
   ASSIGNMENT: `modules/${MODULE_ID}/templates/dialogs/assignment.hbs`,
+  SQUAD_TOOLS: "modules/" + MODULE_ID + "/templates/dialogs/squad-tools.hbs",
   PRESETS: `modules/${MODULE_ID}/templates/dialogs/presets.hbs`,
   GROUP_FORM: `modules/${MODULE_ID}/templates/dialogs/group-form.hbs`,
   AUTO_GROUP: `modules/${MODULE_ID}/templates/dialogs/auto-group.hbs`,
   TEXT_PROMPT: `modules/${MODULE_ID}/templates/dialogs/text-prompt.hbs`,
   SQUAD_CARD: `modules/${MODULE_ID}/templates/tracker/squad-card.hbs`,
   CAROUSEL_SQUAD: `modules/${MODULE_ID}/templates/carousel/squad-card.hbs`,
+  CARD_APPEARANCE: `modules/${MODULE_ID}/templates/dialogs/card-appearance.hbs`,
   CAROUSEL_SETTINGS: `modules/${MODULE_ID}/templates/dialogs/carousel-settings.hbs`,
   CHAT_INITIATIVE_SUMMARY: `modules/${MODULE_ID}/templates/chat/initiative-summary.hbs`,
   CHAT_MORALE_CHECK: `modules/${MODULE_ID}/templates/chat/morale-check.hbs`,
@@ -800,6 +802,17 @@ export const expandStore = {
  */
 export const renderBatcher = {
   _pending: new Map(),
+  // D&D 5e calls renderGroups during renderCombatTracker. Keep a fallback
+  // for trackers that omit it, regardless of which hook runs first.
+  _rendered: new WeakMap(),
+  rendered(app, html) {
+    this.cancel(app);
+    this._rendered.set(app, html);
+    queueMicrotask(() => this._rendered.delete(app));
+  },
+  scheduleFallback(app, html) {
+    if (this._rendered.get(app) !== html) this.schedule(app, html);
+  },
   schedule(app, html) {
     const combatId = app.viewed?.id;
     const previous = this._pending.get(app);
@@ -820,3 +833,13 @@ export const renderBatcher = {
     }
   },
 };
+
+// DialogV2 positions a short form before a growing preview is measured.
+// Keep its bottom edge and native scroll area inside the current viewport.
+export function fitSquadDialog(app) {
+  const el = app.element;
+  if (!el?.isConnected) return;
+  const rect = el.getBoundingClientRect();
+  const bottom = window.innerHeight - 8;
+  if (rect.bottom > bottom) app.setPosition({ top: Math.max(8, bottom - rect.height) });
+}

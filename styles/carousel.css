@@ -5,7 +5,7 @@
 }
 
 .combatant-portrait.sci-carousel-member {
-  box-shadow: inset 0 3px 0 var(--sci-group-color, #7b68ee);
+  box-shadow: inset 0 3px 0 var(--sci-accent);
 }
 
 .combatant-portrait.sci-carousel-dim {
@@ -21,7 +21,7 @@
 }
 
 .combatant-portrait.sci-carousel-stacked:not(.flip-ghost) {
-  box-shadow: inset 0 3px 0 var(--sci-group-color, #7b68ee), 0 2px 6px rgba(0, 0, 0, 0.6);
+  box-shadow: inset 0 3px 0 var(--sci-accent), 0 2px 6px rgba(0, 0, 0, 0.6);
 }
 
 /* One at a time: the shown member sits against its card and fades in as the squad cycles. */
@@ -100,20 +100,20 @@
   margin: var(--combatant-portrait-margin);
   padding: calc(var(--combatant-portrait-size) * 0.05);
   overflow: hidden;
-  color: #f0f0e0;
+  color: var(--color-text-primary);
   font-size: max(10px, calc(var(--combatant-portrait-size) * 0.15));
   line-height: 1.15;
-  background: rgba(15, 15, 20, 0.85);
-  border: 1px solid rgba(255, 255, 255, 0.2);
-  border-top: 3px solid var(--sci-group-color, #7b68ee);
+  background: linear-gradient(var(--sci-heading), var(--sci-heading)), var(--sci-surface);
+  border: 1px solid var(--sci-edge);
+  border-top: 3px solid var(--sci-accent);
   border-radius: var(--combatant-portrait-border-radius);
   cursor: pointer;
   pointer-events: all;
 }
 
 .sci-carousel-squad.sci-active {
-  border-color: var(--sci-group-color, #7b68ee);
-  box-shadow: 0 0 6px var(--sci-group-color, #7b68ee);
+  border-color: var(--sci-turn);
+  box-shadow: 0 0 var(--sci-glow, 0px) var(--sci-accent);
 }
 
 .sci-carousel-squad.sci-hidden {
@@ -121,8 +121,9 @@
 }
 
 .sci-carousel-squad.sci-next:not(.sci-active) {
-  border-color: var(--sci-group-color, #7b68ee);
-  box-shadow: 0 0 4px 1px color-mix(in srgb, var(--sci-group-color, #7b68ee) 70%, transparent);
+  border-bottom-color: var(--sci-turn);
+  border-bottom-style: dashed;
+  box-shadow: 0 0 var(--sci-glow, 0px) var(--sci-accent);
 }
 
 .sci-carousel-squad.sci-defeated {
@@ -141,16 +142,16 @@
 .sci-carousel-squad-health span {
   display: block;
   height: 100%;
-  background: #41aa7d;
+  background: light-dark(#326847, #75a78b);
   transition: width 0.25s ease-out;
 }
 
 .sci-carousel-squad-health.sci-health-mid span {
-  background: #ffcd00;
+  background: light-dark(#936213, #d1a05a);
 }
 
 .sci-carousel-squad-health.sci-health-low span {
-  background: #e62121;
+  background: light-dark(#953f35, #c96855);
 }
 
 .sci-carousel-squad-header {
@@ -194,11 +195,11 @@
 }
 
 .sci-carousel-pin.pinned {
-  color: var(--sci-group-color, #7b68ee);
+  color: color-mix(in srgb, var(--sci-accent) 40%, var(--color-text-primary));
 }
 
 .sci-carousel-squad:focus-visible {
-  outline: 2px solid var(--sci-group-color, #7b68ee);
+  outline: 2px solid var(--sci-accent);
   outline-offset: 1px;
 }
 
@@ -238,11 +239,11 @@
 }
 
 .sci-carousel-squad-captain {
-  color: #ffd700;
+  color: light-dark(#745300, #ffd700);
 }
 
 .sci-carousel-squad-broken {
-  color: #ff7070;
+  color: light-dark(#942e1e, #ff9595);
 }
 
 .sci-carousel-nudge {
@@ -252,10 +253,10 @@
   min-width: 14px;
   height: calc(var(--combatant-portrait-size) * 0.6);
   padding: 0;
-  color: #f0f0e0;
+  color: var(--color-text-primary);
   font-size: 12px;
   line-height: 1;
-  background: rgba(15, 15, 20, 0.6);
+  background: light-dark(var(--color-light-2), var(--color-cool-5));
   border: 0;
   pointer-events: all;
 }
@@ -289,4 +290,12 @@
 
 #sci-carousel-settings .form-group:has(> .form-fields > input[type="checkbox"]) > .form-fields {
   flex: 0 0 auto;
+}
+
+#sci-carousel-settings fieldset { margin-bottom: 8px; min-width: 0; }
+#sci-carousel-settings .form-group { gap: 3px 10px; margin: 4px 0; }
+#sci-carousel-settings .hint { margin: 0 0 4px; }
+.sci-carousel-squad :focus-visible, .sci-carousel-squad:focus-visible, .sci-carousel-nudge:focus-visible {
+  outline: 2px solid var(--color-text-primary);
+  outline-offset: -2px;
 }

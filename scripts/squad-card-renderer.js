@@ -1,5 +1,6 @@
 /** Synchronous SCI cards preserve individual Foundry tracker rows. */
-import { MODULE_ID, TEMPLATES, logger, expandStore, canManageGroups, normalizeHtml, escapeHtml, sanitizeColor, sanitizeImagePath, localizeEnumValue } from "./shared.js";
+import { MODULE_ID, TEMPLATES, logger, expandStore, renderBatcher, canManageGroups, normalizeHtml, escapeHtml, sanitizeColor, sanitizeImagePath, localizeEnumValue } from "./shared.js";
+import { openRoster, openMorale } from "./squad-tools.js";
 import { GroupManager } from "./group-manager.js";
 import { MoraleManager } from "./morale.js";
 import { hasNativeGroup, normalizeGroupConfig } from "./group-contracts.js";
@@ -14,6 +15,9 @@ const pending = new Set();
 const trackedTokens = new Set();
 const iconPickers = new Map();
 const nameEdits = new WeakMap();
+// One generation per tracker. Only SCI headers survive a native list replacement.
+// Models, permissions, resolved names and member rows always come from this render.
+const previousCards = new WeakMap();
 const t = key => game.i18n.localize(key);
 const selector = id => `li[data-combatant-id="${CSS.escape(id)}"]`;
 const keyFor = (combat, id) => `${combat.id}:${id}`;
@@ -49,11 +53,22 @@ function squadDisplayName(combat, groupId, group, members, names) {
   return names.squadLabel(combat, groupId, group, members);
 }
 
-export function getSquadCardModel(combat, groupId, manager = canManageGroups()) {
+export function indexSquads(combat) {
+  const rosters = new Map();
+  for (const member of combat.turns ?? combat.combatants) {
+    const id = member.getFlag(MODULE_ID, "groupId");
+    if (!id || id === "ungrouped" || hasNativeGroup(member)) continue;
+    if (!rosters.has(id)) rosters.set(id, []);
+    rosters.get(id).push(member);
+  }
+  return rosters;
+}
+
+export function getSquadCardModel(combat, groupId, manager = canManageGroups(), rosters, allowed) {
   const group = combat.getFlag(MODULE_ID, `groups.${groupId}`);
   if (!group) return null;
-  const allMembers = Array.from(combat.turns ?? combat.combatants).filter(c => c.getFlag(MODULE_ID, "groupId") === groupId && !hasNativeGroup(c));
-  const members = manager ? allMembers : allMembers.filter(c => !c.hidden && c.visible !== false);
+  const allMembers = (rosters ?? indexSquads(combat)).get(groupId) ?? [];
+  const members = manager ? allMembers : allMembers.filter(c => !c.hidden && c.visible !== false && (!allowed || allowed.has(c.id)));
   if (!manager && (group.hidden || !members.length)) return null;
   const names = globalThis.game?.modules?.get?.("veiled-names")?.api;
   const captain = members.find(c => c.id === group.captainId);
@@ -87,7 +102,9 @@ export function groupHeaderRendering() {
   }
   libWrapper.register(MODULE_ID, "CONFIG.ui.combat.prototype.renderGroups", function (wrapped, html) {
     wrapped(html);
-    renderSquadCards(this, normalizeHtml(html));
+    const element = normalizeHtml(html);
+    renderSquadCards(this, element);
+    renderBatcher.rendered(this, element);
   }, "WRAPPER");
   libWrapper.register(MODULE_ID, "CONFIG.ui.combat.prototype.hoverCombatant", function (wrapped, combatant, hover) {
     wrapped(combatant, hover);
@@ -110,7 +127,10 @@ export function renderSquadCards(app, element) {
   try {
     const combat = app.viewed;
     const list = element?.querySelector("[data-application-part='tracker'] ol, .combat-tracker");
+    const previous = previousCards.get(app);
+    previousCards.delete(app);
     if (!list || !combat) return;
+    const cards = new Map();
     bindMenuDismissal(list.ownerDocument);
     list.dataset.sciCombatId = combat.id;
     // The native renderer has already run through the libWrapper chain. A tracker may survive a
@@ -128,6 +148,8 @@ export function renderSquadCards(app, element) {
       row.remove();
     });
     list.querySelectorAll(".sci-ungrouped-drop").forEach(node => node.remove());
+    const rosters = indexSquads(combat);
+    const nativeRows = new Map(Array.from(list.querySelectorAll("li[data-combatant-id]"), li => [li.dataset.combatantId, li]));
     const expanded = expandStore.load(combat.id);
     const manager = canManageGroups();
     const morale = game.settings.get(MODULE_ID, "moraleEnabled") === true;
@@ -135,25 +157,27 @@ export function renderSquadCards(app, element) {
     const preference = manager ? game.settings.get(MODULE_ID, "gmSquadCardDetail") : SQUAD_CARD_DETAIL.FULL;
     const detail = Object.values(SQUAD_CARD_DETAIL).includes(preference) ? preference : SQUAD_CARD_DETAIL.FULL;
     for (const groupId of Object.keys(combat.getFlag(MODULE_ID, "groups") ?? {})) {
-      const model = getSquadCardModel(combat, groupId, manager);
+      const model = getSquadCardModel(combat, groupId, manager, rosters);
       if (!model) {
-        for (const member of combat.combatants) {
-          if (member.getFlag(MODULE_ID, "groupId") === groupId && !hasNativeGroup(member)) list.querySelector(selector(member.id))?.remove();
-        }
+        for (const member of rosters.get(groupId) ?? []) nativeRows.get(member.id)?.remove();
         continue;
       }
-      const row = makeCard(combat, model, expanded.has(groupId), morale, showMorale, detail);
+      if (model.active && combat.round > 0) model.progress = turnProgress(combat, model, rosters);
+      const prior = previous?.combat === combat ? previous.cards.get(groupId) : null;
+      const card = makeCard(combat, model, expanded.has(groupId), morale, showMorale, detail, prior);
+      const row = card?.row;
       if (!row) {
         if (!warnedMissingTemplate) logger.warn("The squad card template is not loaded; member rows stay ungrouped until it is");
         warnedMissingTemplate = true;
         continue;
       }
-      const children = model.members.map(c => list.querySelector(selector(c.id))).filter(Boolean);
+      const children = model.members.map(c => nativeRows.get(c.id)).filter(Boolean);
       if (children.length) children[0].before(row); else list.append(row);
       row.querySelector(".group-children").replaceChildren(...children);
       if (!children.length) row.querySelector(".group-children").innerHTML = `<li class="no-members">${escapeHtml(t("SCI.Tracker.NoMembers"))}</li>`;
-      for (const member of model.members) decorateMember(row, member, model, showMorale);
-      bindCard(row, combat, model, app);
+      for (const member of model.members) decorateMember(nativeRows.get(member.id), member, model, showMorale);
+      if (card !== prior) bindCard(row, combat, card, app);
+      cards.set(groupId, card);
       if (manager && editor?.combatId === combat.id && editor.groupId === groupId) {
         row.querySelector('[data-sci-action="rename"]').replaceWith(editor.input);
       }
@@ -166,6 +190,7 @@ export function renderSquadCards(app, element) {
       list.append(drop);
       attachContextMenu(element);
     }
+    previousCards.set(app, { combat, cards });
   } catch (error) { logger.error("Could not render squad cards", error); }
   finally {
     if (editor) {
@@ -189,17 +214,33 @@ function button(action, label, icon, reason = null, extra = "") {
   return { action, classes: `combat-button ${extra}`.trim(), icon, label: t(label), title: t(reason || label), reason: reason ? t(reason) : null };
 }
 
-/** Build one card row. Returns null when the template has not been loaded yet. */
-function makeCard(combat, model, expanded, morale, showMorale, detail) {
+// Derive progress from the current turn. Rewinding or skipping needs no history.
+export function turnProgress(combat, model, rosters) {
+  const active = combat.combatant;
+  const eligible = c => !(combat.settings?.skipDefeated && (c.isDefeated ?? c.defeated));
+  if (!active || !model.members.includes(active)) return null;
+  const names = game.modules?.get?.("veiled-names")?.api;
+  const label = c => names?.resolveName?.(c)?.label ?? c.name;
+  const remaining = model.members.slice(model.members.indexOf(active) + 1).filter(eligible).length;
+  let next = "";
+  for (let i = 1; i < combat.turns.length; i++) {
+    const c = combat.turns[(combat.turn + i) % combat.turns.length];
+    if (!eligible(c) || (!model.manager && (c.hidden || c.visible === false))) continue;
+    const id = c.getFlag(MODULE_ID, "groupId");
+    if (id === model.groupId) continue;
+    const other = rosters.has(id) ? getSquadCardModel(combat, id, model.manager, rosters) : null;
+    if (rosters.has(id) && !other) continue;
+    next = other?.displayName ?? label(c);
+    break;
+  }
+  return { current: label(active), remaining, next };
+}
+
+function makeCard(combat, model, expanded, morale, showMorale, detail, prior) {
   const template = cardTemplate();
   if (!template) return null;
   const { group, groupId, manager, captain } = model;
   const title = model.displayName;
-  const row = document.createElement("li");
-  row.className = `sci-combatant-group sci-squad-card${expanded ? "" : " collapsed"}${model.active ? " sci-active-group" : ""}${group.hidden ? " sci-hidden" : ""}`;
-  row.dataset.groupKey = groupId;
-  row.dataset.sciCombatId = combat.id;
-  row.style.setProperty("--group-color", sanitizeColor(group.color, "#7b68ee"));
   const empty = !model.members.length;
   const emptyReason = empty ? "SCI.Card.Unavailable.Empty" : null;
   const full = detail === SQUAD_CARD_DETAIL.FULL;
@@ -220,10 +261,18 @@ function makeCard(combat, model, expanded, morale, showMorale, detail) {
     button("visibility", group.hidden ? "SCI.Card.Show" : "SCI.Card.Hide", group.hidden ? "fa-eye-slash" : "fa-eye", null, "group-toggle-visibility"),
     button("edit", "SCI.Card.Edit", "fa-pen", null, "group-edit"),
   ];
-  const more = [button("assign", "SCI.Card.AssignSelected", "fa-users"), button("reset", "SCI.Card.Reset", "fa-rotate-left", emptyReason, "group-reset")];
-  if (morale) more.push(button("clear", "SCI.Card.ClearMorale", "fa-eraser", emptyReason, "group-morale-clear"));
+  const more = [button("roster", "SCI.Tools.Manage", "fa-people-group"), button("assign", "SCI.Card.AssignSelected", "fa-users"), button("reset", "SCI.Card.Reset", "fa-rotate-left", emptyReason, "group-reset")];
+  if (morale) more.push(button("overview", "SCI.Tools.Overview", "fa-list", emptyReason), button("clear", "SCI.Card.ClearMorale", "fa-eraser", emptyReason, "group-morale-clear"));
   more.push(button("delete", "SCI.Card.Delete", "fa-trash", null, "group-delete"));
-  row.innerHTML = template({
+  const progress = detail !== SQUAD_CARD_DETAIL.MINIMAL && model.progress;
+  const unrolled = model.members.filter(c => !Number.isFinite(c.initiative)).length;
+  const markup = template({
+    progress: progress && game.i18n.format("SCI.Card.Progress", progress),
+    currentName: progress?.current, remainingLabel: progress && game.i18n.format("SCI.Card.Left", progress),
+    next: progress?.next && game.i18n.format("SCI.Card.Next", { name: progress.next }),
+    focus: t("SCI.Card.Focus"), overview: t("SCI.Tools.Overview"),
+    missing: manager && unrolled && unrolled < model.members.length
+      ? game.i18n.format("SCI.Card.Missing", { count: unrolled }) : null,
     manager, expanded, chevron: expanded ? "up" : "down",
     iconSrc: sanitizeImagePath(group.img, "icons/svg/combat.svg"), changeIconLabel: t("SCI.Card.ChangeIcon"),
     name: title, renameTitle: t("SCI.Card.Rename"), renameLabel: game.i18n.format("SCI.Card.RenameLabel", { name: title }),
@@ -239,12 +288,33 @@ function makeCard(combat, model, expanded, morale, showMorale, detail) {
     showMorale: showMoraleSummary, moraleSummary: game.i18n.format("SCI.Card.MoraleSummary", { living: model.living, holding: model.holding, broken: model.broken }),
     moreLabel: t("SCI.Card.More"), primary, secondary, more,
   });
-  if (pending.has(keyFor(combat, groupId))) setPending(row);
-  return row;
+  // Compare the complete escaped template output. A change to the visible
+  // roster, title, action availability or detail level cannot leave stale UI.
+  const busy = pending.has(keyFor(combat, groupId));
+  if (!busy && prior?.markup === markup && !prior.row.isConnected
+    && prior.row.ownerDocument === document && !prior.row.hasAttribute("aria-busy")
+    // Rolled native members have their own initiative inputs inside the list.
+    && !prior.row.querySelector(".sci-group-name-edit, .group-initiative-edit, .sci-more[open]")
+    && prior.row.querySelector(".group-children")) {
+    prior.model = model;
+    styleCard(prior.row, combat, model, expanded);
+    return prior;
+  }
+  const row = document.createElement("li");
+  styleCard(row, combat, model, expanded);
+  row.innerHTML = markup;
+  if (busy) setPending(row);
+  return { row, markup, model };
 }
 
-function decorateMember(row, member, model, morale) {
-  const li = row.querySelector(selector(member.id));
+function styleCard(row, combat, { groupId, group, active }, expanded) {
+  row.className = `sci-combatant-group sci-squad-card${expanded ? "" : " collapsed"}${active ? " sci-active-group" : ""}${group.hidden ? " sci-hidden" : ""}`;
+  row.dataset.groupKey = groupId;
+  row.dataset.sciCombatId = combat.id;
+  row.style.setProperty("--group-color", sanitizeColor(group.color, "#7b68ee"));
+}
+
+function decorateMember(li, member, model, morale) {
   const controls = li?.querySelector(".combatant-controls");
   if (!controls) return;
   li.classList.toggle("sci-captain", member.id === model.group.captainId);
@@ -264,7 +334,10 @@ function decorateMember(row, member, model, morale) {
     control.type = "button"; control.className = "sci-member-decoration sci-member-action";
     control.dataset.sciAction = action; control.dataset.memberId = member.id;
     control.dataset.tooltipText = t(label); control.setAttribute("aria-label", t(label));
-    control.innerHTML = `<i class="fa-solid ${icon}" aria-hidden="true"></i>`;
+    const glyph = document.createElement("i");
+    glyph.className = "fa-solid " + icon;
+    glyph.setAttribute("aria-hidden", "true");
+    control.append(glyph);
     controls.prepend(control);
   }
 }
@@ -279,9 +352,21 @@ function setPending(row) {
   });
 }
 
-function bindCard(row, combat, model, app) {
-  const { groupId } = model;
+function bindCard(row, combat, card, app) {
+  const more = row.querySelector(".sci-more");
+  more?.addEventListener("toggle", () => {
+    if (!more.open) return;
+    const bounds = row.closest(".combat-tracker")?.getBoundingClientRect();
+    const button = more.getBoundingClientRect();
+    const below = (bounds?.bottom ?? window.innerHeight) - button.bottom;
+    const above = button.top - (bounds?.top ?? 0);
+    const menu = more.querySelector("div");
+    more.classList.toggle("sci-open-up", below < menu.scrollHeight && above > below);
+    menu.style.maxHeight = Math.max(64, Math.max(below, above) - 4) + "px";
+  });
+  const { groupId } = card.model;
   row.addEventListener("click", async event => {
+    const { model } = card;
     const control = event.target.closest("[data-sci-action]");
     if (!control) return;
     event.stopPropagation();
@@ -296,7 +381,16 @@ function bindCard(row, combat, model, app) {
       expandStore.setExpanded(combat.id, groupId, row.classList.contains("collapsed"));
       app.render(); return;
     }
-    if (!model.manager || pending.has(keyFor(combat, groupId))) return;
+    if (action === "focus") {
+      const member = combat.combatant;
+      const token = member?.token?.object;
+      if (!token || !model.members.includes(member) || token.document?.parent !== canvas.scene
+        || (!canManageGroups() && (!token.isVisible || member.hidden || member.visible === false
+          || combat.getFlag(MODULE_ID, "groups." + groupId)?.hidden))) return;
+      await canvas.animatePan(token.center);
+      return;
+    }
+    if (!model.manager || !canManageGroups() || pending.has(keyFor(combat, groupId))) return;
     if (action === "rename") { editGroupName(control, combat, groupId, app); return; }
     if (action === "icon") { await pickGroupIcon(combat, groupId, app); return; }
     if (action === "initiative") { editInitiative(row, control, combat, groupId, app); return; }
@@ -306,14 +400,16 @@ function bindCard(row, combat, model, app) {
       if (!game.combats.get(combat.id)?.getFlag(MODULE_ID, `groups.${groupId}`)) throw new Error(t("SCI.Errors.StaleDocument"));
       const current = combat.getFlag(MODULE_ID, `groups.${groupId}`);
       const memberId = control.dataset.memberId;
-      if (action === "roll") await GroupManager.rollGroupAndApplyInitiative(combat, groupId, { mode: event.altKey ? "advantage" : event.ctrlKey || event.metaKey ? "disadvantage" : "normal" });
+      if (action === "roster") await openRoster(combat, groupId);
+      else if (action === "overview") await openMorale(combat, groupId);
+      else if (action === "roll") await GroupManager.rollGroupAndApplyInitiative(combat, groupId, { mode: event.altKey ? "advantage" : event.ctrlKey || event.metaKey ? "disadvantage" : "normal" });
       else if (action === "skip") await GroupManager.skipGroupTurn(combat, groupId);
       else if (action === "morale") await MoraleManager.rollMorale(combat, groupId);
       else if (action === "rally") await MoraleManager.rallyMorale(combat, groupId);
       else if (action === "clear") await MoraleManager.clearMorale(combat, groupId);
       else if (action === "pin") await GroupManager.editGroup(combat, groupId, { pinned: !current.pinned });
       else if (action === "visibility") await GroupManager.toggleGroupVisibility(combat, groupId);
-      else if (action === "edit") await GroupContextMenuManager.getContextOptions()[0].callback(row);
+      else if (action === "edit") await GroupContextMenuManager.getContextOptions()[0].onClick(event, row);
       else if (action === "delete") await GroupManager.deleteGroup(combat, groupId);
       else if (action === "reset") {
         if (await foundry.applications.api.DialogV2.confirm({ window: { title: t("SCI.Card.Reset") }, content: `<p>${escapeHtml(t("SCI.Dialog.ResetContent"))}</p>` })) await GroupManager.resetGroupInitiative(combat, groupId);
@@ -340,7 +436,7 @@ function bindCard(row, combat, model, app) {
   });
   const header = row.querySelector(".group-header");
   header.addEventListener("mouseenter", () => {
-    highlightSquadTokens(model);
+    highlightSquadTokens(card.model);
   });
   header.addEventListener("mouseleave", clearAllTokenHighlights);
 }

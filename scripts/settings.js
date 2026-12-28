@@ -6,6 +6,8 @@
 
 import { MODULE_ID, logger, INITIATIVE_MODE, canManageGroups, renderBatcher } from "./shared.js";
 
+import { APPEARANCE_DEFAULTS } from "./card-appearance.js";
+
 export const SQUAD_CARD_DETAIL = Object.freeze({ FULL: "full", COMPACT: "compact", MINIMAL: "minimal" });
 export const PLAYER_MORALE_VISIBILITY = Object.freeze({ GM_ONLY: "gm", VISIBLE_MEMBERS: "visible" });
 
@@ -86,7 +88,7 @@ export function registerSettings() {
     scope: "world",
     config: true,
     type: Boolean,
-    default: true,
+    default: false,
   });
 
   game.settings.register(MODULE_ID, "defaultInitiativeMode", {
@@ -345,6 +347,13 @@ export function registerSettings() {
 
   // Saved group presets keyed by preset id; managed via GroupManager preset
   // methods and the create-group dialog, so no config UI is exposed.
+  game.settings.register(MODULE_ID, "cardAppearance", {
+    scope: "world",
+    config: false,
+    type: Object,
+    default: { ...APPEARANCE_DEFAULTS },
+  });
+
   game.settings.register(MODULE_ID, "groupPresets", {
     scope: "world",
     config: false,
@@ -376,4 +385,55 @@ export async function migrateLegacySettings() {
   await game.settings.set(MODULE_ID, "enableLogging", false);
   logger.info("Migrated legacy logging setting to Debug Level");
   return true;
+}
+
+// Keep Foundry in charge of field creation, search, submission and reset.
+export function organizeSquadSettings(_app, element) {
+  const tab = element.querySelector('[data-category="' + MODULE_ID + '"]');
+  if (!tab || tab.querySelector(".sci-settings")) return;
+  const sections = [
+    ["SCI.Tools.Defaults", ["defaultInitiativeMode", "defaultGroupPinned", "encounterSquads"]],
+    ["SCI.Tools.Tracker", ["cardAppearanceMenu", "gmSquadCardDetail", "autoCollapseGroups", "groupTokenHighlight"]],
+    ["SCI.Tools.Visibility", ["visibilitySyncMode", "playerMoraleVisibility"]],
+    ["SCI.Card.Morale", ["moraleEnabled", "moraleAutoPromptThreshold", "moraleStatusEffect", "moraleMobConfidenceDivisor", "moraleEffectDuration"]],
+    ["SCI.Tools.Carousel", ["carouselSettings"]],
+    ["SCI.Tools.Advanced", ["debugLevel", "enableMcpDiagnostics", "allowMutatingDiagnostics"]],
+  ];
+  const field = key => tab.querySelector('[name="' + MODULE_ID + '.' + key + '"], [data-key="' + MODULE_ID + '.' + key + '"]');
+  for (const [label, keys] of sections) {
+    const fieldset = document.createElement("fieldset");
+    fieldset.className = "sci-settings";
+    const legend = document.createElement("legend");
+    legend.textContent = game.i18n.localize(label);
+    fieldset.append(legend);
+    for (const key of keys) {
+      const input = field(key);
+      const row = input?.closest(".form-group");
+      if (!row) continue;
+      const caption = row.querySelector("label");
+      if (caption && input.id) caption.htmlFor = input.id;
+      fieldset.append(row);
+    }
+    if (fieldset.children.length > 1) tab.append(fieldset);
+  }
+  const visibility = field("visibilitySyncMode");
+  // Preserve either stored spelling when saving unrelated settings.
+  if (visibility) {
+    const legacy = visibility.value === VISIBILITY_SYNC_MODE.NONE;
+    const other = visibility.querySelector(legacy ? '[value="trackerOnly"]' : '[value="none"]');
+    if (other) other.hidden = true;
+  }
+  const morale = field("moraleEnabled");
+  if (!morale) return;
+  const sync = () => {
+    for (const key of [...sections[3][1].slice(1), "playerMoraleVisibility"]) {
+      const row = field(key)?.closest(".form-group");
+      if (!row) continue;
+      row.inert = !morale.checked;
+      row.classList.toggle("sci-inactive", !morale.checked);
+    }
+  };
+  morale.addEventListener("change", sync);
+  _app.form?.addEventListener("reset", () => queueMicrotask(sync));
+  sync();
 }

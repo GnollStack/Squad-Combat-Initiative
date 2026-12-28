@@ -24,4 +24,12 @@ test("cleanup verifies a masked chat speaker independently and reports unverifie
   assert.deepEqual(game.messages.map(m => m.id), ["wrong-run-speaker", "unmarked", "missing-speaker"]);
   assert.equal(result.deleted.chatMessages, 1);
   assert.equal(result.remainingFixtures.chatMessages, 2);
+  assert.equal(result.success,false);
+  assert.equal(result.cleanupVerified,false);
+});
+
+test("cleanup refuses missing, blank or implicitly converted IDs before inventory access",async()=>{
+  globalThis.canvas={ready:true,scene:{id:"scene",tokens:[]}};
+  for(const runId of [undefined,null,"","   ",["other"]," run1 "])
+    await assert.rejects(cleanupFixtures({runId}),/runId|run ID/);
 });

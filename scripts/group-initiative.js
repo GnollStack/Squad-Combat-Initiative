@@ -1,7 +1,7 @@
 /** Squad initiative implementation: rolls, aggregates, reconciliation and the per-combat queue. Invoked with GroupManager as `this`. */
 import { MODULE_ID, logger, isGM, INITIATIVE_MODE, calculateGroupInitiative, sanitizeColor, sanitizeImagePath, formatModifier, localizeEnumValue, unnamedGroup, TEMPLATES, renderModuleTemplate } from "./shared.js";
 import { getRawInitiative, pickSharedInitiative, sharedRepresentative } from "./initiative-ordering.js";
-import { assertMutationAuthority } from "./mutation-authority.js";
+import { assertMutationAuthority, enqueueCombatMutation } from "./mutation-authority.js";
 import { updateCombatState, updateMembers } from "./combat-state.js";
 import { initiativeInputs, UNGROUPED, INITIATIVE_UPDATE_OPTION, NATIVE_INITIATIVE_FLAG } from "./group-contracts.js";
 
@@ -66,6 +66,15 @@ export async function rollGroupAndApplyInitiative(combat, groupId, { mode = "nor
 
   try {
     const rolledSummary = [];
+    // Use the system's own message builder and keep separate private rolls.
+    // Small batches limit the burst of chat rendering on receiving clients.
+    const batchSize = toRoll.length >= 12 && typeof ChatMessage.implementation?.create === "function" ? 6 : 1;
+    const messages = [];
+    const flush = async () => {
+      if (!messages.length) return;
+      assertMutationAuthority();
+      await ChatMessage.implementation.create(messages.splice(0));
+    };
 
     for (const c of toRoll) {
       const roll = this._getInitiativeRoll(c, mode);
@@ -77,11 +86,16 @@ export async function rollGroupAndApplyInitiative(combat, groupId, { mode = "nor
       await roll.evaluate();
 
       assertMutationAuthority();
-      await roll.toMessage({
+      const message = await roll.toMessage({
         speaker: ChatMessage.getSpeaker({ actor: c.actor, token: c.token, alias: c.name }),
         flavor: game.i18n.format("SCI.Chat.InitiativeFlavor", { name: c.name }),
         flags: { "core.initiativeRoll": true },
-      }, { messageMode: "gm" });
+      }, { messageMode: "gm", create: batchSize === 1 });
+      if (batchSize > 1) {
+        if (!message || message.id) throw new Error(game.i18n.localize("SCI.Errors.RollInterrupted"));
+        messages.push(message);
+        if (messages.length === batchSize) await flush();
+      }
 
       const dexValue = c.actor?.system?.abilities?.dex?.value ?? 10;
       rolledSummary.push({
@@ -96,6 +110,7 @@ export async function rollGroupAndApplyInitiative(combat, groupId, { mode = "nor
     }
 
     // Normal: single summary of all rolls
+    await flush();
     log.debug("Rolled initiative for group", {
       rolls: rolledSummary.map(r => `${r.name}: ${r.init} (DEX ${r.dex})`),
     });
@@ -106,8 +121,14 @@ export async function rollGroupAndApplyInitiative(combat, groupId, { mode = "nor
     }
 
     await this._enqueueInitiativeOperation(combat, async () => {
+      if (rolledSummary.some(({combatant}) => combat.combatants.get(combatant.id) !== combatant
+          || combatant.getFlag(MODULE_ID, "groupId") !== groupId || combatant.initiative != null)) {
+        throw new Error(game.i18n.localize("SCI.Errors.RollInterrupted"));
+      }
       await updateMembers(combat,
-        rolledSummary.map((r) => ({ _id: r.combatant.id, initiative: r.init })),
+        rolledSummary.map(r => ({
+          _id: r.combatant.id, initiative: r.init, ["flags." + MODULE_ID + ".rawInitiative"]: r.init,
+        })),
         { [INITIATIVE_UPDATE_OPTION]: true }
       );
 
@@ -120,15 +141,9 @@ export async function rollGroupAndApplyInitiative(combat, groupId, { mode = "nor
         }
       }
 
-      const rolledById = new Map(rolledSummary.map((entry) => [entry.combatant.id, entry]));
-      const completeSummary = members.map((combatant) => rolledById.get(combatant.id) ?? ({
-        combatant,
-        name: combatant.name,
-        init: getRawInitiative(combatant),
-        dex: combatant.actor?.system?.abilities?.dex?.value ?? 10,
-      }));
-
-      await this._applyGroupOrder(combat, groupId, completeSummary, { sendSummary: true });
+      // A system or another module may have declined one roll. Only a full,
+      // current roster can produce a score or a summary.
+      await this._reconcileGroupInitiativeNow(combat, groupId, { sendSummary: true });
     });
 
     log.groupEnd("success");
@@ -283,11 +298,41 @@ export async function _applyGroupOrder(
 ) {
   if (!isGM()) return;
 
-  const log = logger.fn("_applyGroupOrder");
+  const plan = planGroupOrder(this, combat, groupId, list);
+  if (!plan) return;
+  await saveOrders(combat, [plan]);
+  if (sendSummary) await sendOrderSummary(plan);
+}
+
+/**
+ * Roll All / Roll NPCs still belong to the system. Once its recovery finishes,
+ * ordinary complete squads can share one member write and one combat write.
+ * Leave partial, manual and Shared rosters on the original per-squad path.
+ */
+export function finalizeNativeGroups(manager, combat, groupIds) {
+  return enqueueCombatMutation(combat, () => manager._enqueueInitiativeOperation(combat, async () => {
+    const rosters = new Map(Array.from(groupIds, id => [id, []]));
+    for (const member of combat.combatants) rosters.get(member.getFlag(MODULE_ID, "groupId"))?.push(member);
+    const plans = [];
+    for (const [id, members] of rosters) {
+      const meta = combat.getFlag(MODULE_ID, `groups.${id}`);
+      if (!meta || meta.initiativeMode === INITIATIVE_MODE.SHARED || meta.initiativeSource === "manual"
+        || !members.length || members.some(c => !Number.isFinite(getRawInitiative(c)))) return false;
+      const plan = planGroupOrder(manager, combat, id, members.map(c => manager._shapeOrderEntry(c)));
+      if (plan) plans.push(plan);
+    }
+    if (!plans.length) return true;
+    if (!await saveOrders(combat, plans, { verify: true })) return false;
+    for (const plan of plans) await sendOrderSummary(plan);
+    return true;
+  }));
+}
+
+function planGroupOrder(manager, combat, groupId, list) {
   const meta = combat.getFlag(MODULE_ID, `groups.${groupId}`) ?? {};
   const groupName = meta.name ?? unnamedGroup();
 
-  this._sortOrderList(list);
+  manager._sortOrderList(list);
 
   const mode = Object.values(INITIATIVE_MODE).includes(meta.initiativeMode)
     ? meta.initiativeMode
@@ -308,70 +353,76 @@ export async function _applyGroupOrder(
   const inputs = initiativeInputs(combat, groupId);
   if (!rawUpdates.length && meta.initiative === avgInit && meta.initiativeTiebreaker === avgDexMod && meta.initiativeInputs === inputs && meta.initiativeSource === "computed") return;
 
-  log.debug("Calculated group order", {
-    groupName,
-    avgInit,
-    memberOrder: list.map(r => `${r.name}: ${r.init}`),
-  });
-
-  try {
-    if (rawUpdates.length) await updateMembers(combat, rawUpdates.map((entry) => ({
+  return {
+    groupId, groupName, meta, list, mode, avgInit, avgDexMod, inputs,
+    raw: rawUpdates.map(entry => ({
       _id: entry.combatant.id,
       [`flags.${MODULE_ID}.rawInitiative`]: entry.init,
-    })), { [INITIATIVE_UPDATE_OPTION]: true });
-    await updateCombatState(combat, {
+    })),
+    changes: {
       [`flags.${MODULE_ID}.groups.${groupId}.initiative`]: avgInit,
       [`flags.${MODULE_ID}.groups.${groupId}.initiativeSource`]: "computed",
       [`flags.${MODULE_ID}.groups.${groupId}.initiativeInputs`]: inputs,
       [`flags.${MODULE_ID}.groups.${groupId}.initiativeTiebreaker`]: avgDexMod,
+    },
+  };
+}
+
+async function saveOrders(combat, plans, { verify = false } = {}) {
+  const raw = plans.flatMap(plan => plan.raw);
+  if (raw.length) {
+    await updateMembers(combat, raw, { [INITIATIVE_UPDATE_OPTION]: true });
+    // An external edit may arrive while the write is in flight. Discard the
+    // calculation and let the caller reconcile from current rolls, never reroll.
+    if (verify && plans.some(({ groupId, inputs }) => {
+      const current = combat.getFlag(MODULE_ID, `groups.${groupId}`);
+      return !current || current.initiativeSource === "manual" || inputs !== initiativeInputs(combat, groupId);
+    })) return false;
+  }
+  await updateCombatState(combat, Object.assign({}, ...plans.map(plan => plan.changes)));
+  return true;
+}
+
+async function sendOrderSummary({ groupName, meta, list, mode, avgInit, avgDexMod }) {
+  const log = logger.fn("_applyGroupOrder");
+  try {
+    const gmIds = game.users.filter((u) => u.isGM).map((u) => u.id);
+
+    // Compute summary stats
+    const totalInit = list.reduce((sum, r) => sum + r.init, 0);
+    const highRoll = Math.max(...list.map(r => r.init));
+    const lowRoll = Math.min(...list.map(r => r.init));
+    const content = await renderModuleTemplate(TEMPLATES.CHAT_INITIATIVE_SUMMARY, {
+      groupColor: sanitizeColor(meta.color, "#7b68ee"),
+      groupImg: sanitizeImagePath(meta.img, "icons/svg/combat.svg"),
+      groupName,
+      groupInit: avgInit,
+      totalInit,
+      highRoll,
+      lowRoll,
+      avgDexMod: formatModifier(Math.round(avgDexMod * 10) / 10),
+      memberCount: list.length,
+      modeLabel: localizeEnumValue("SCI.InitiativeModeName", mode),
+      captainName: mode === INITIATIVE_MODE.CAPTAIN && meta.captainId
+        ? (list.find(r => r.combatant.id === meta.captainId)?.name ?? game.i18n.localize("SCI.Unknown"))
+        : null,
+      rows: list.map((r) => ({
+        img: sanitizeImagePath(r.combatant.img || r.combatant.token?.texture?.src || "", ""),
+        name: r.name,
+        init: r.init,
+        dexMod: formatModifier(r.combatant.actor?.system?.abilities?.dex?.mod ?? 0),
+      })),
+    });
+
+    assertMutationAuthority();
+    await ChatMessage.create({
+      content,
+      whisper: gmIds,
+      blind: true,
     });
   } catch (err) {
-    log.error(`Error applying group order for "${groupName}"`, err);
-    throw err;
+    log.warn("Failed to create chat summary", { error: err.message });
   }
-
-  if (sendSummary) {
-    try {
-      const gmIds = game.users.filter((u) => u.isGM).map((u) => u.id);
-
-      // Compute summary stats
-      const totalInit = list.reduce((sum, r) => sum + r.init, 0);
-      const highRoll = Math.max(...list.map(r => r.init));
-      const lowRoll = Math.min(...list.map(r => r.init));
-      const content = await renderModuleTemplate(TEMPLATES.CHAT_INITIATIVE_SUMMARY, {
-        groupColor: sanitizeColor(meta.color, "#7b68ee"),
-        groupImg: sanitizeImagePath(meta.img, "icons/svg/combat.svg"),
-        groupName,
-        groupInit: avgInit,
-        totalInit,
-        highRoll,
-        lowRoll,
-        avgDexMod: formatModifier(Math.round(avgDexMod * 10) / 10),
-        memberCount: list.length,
-        modeLabel: localizeEnumValue("SCI.InitiativeModeName", mode),
-        captainName: mode === INITIATIVE_MODE.CAPTAIN && meta.captainId
-          ? (list.find(r => r.combatant.id === meta.captainId)?.name ?? game.i18n.localize("SCI.Unknown"))
-          : null,
-        rows: list.map((r) => ({
-          img: sanitizeImagePath(r.combatant.img || r.combatant.token?.texture?.src || "", ""),
-          name: r.name,
-          init: r.init,
-          dexMod: formatModifier(r.combatant.actor?.system?.abilities?.dex?.mod ?? 0),
-        })),
-      });
-
-      assertMutationAuthority();
-      await ChatMessage.create({
-        content,
-        whisper: gmIds,
-        blind: true,
-      });
-    } catch (err) {
-      log.warn("Failed to create chat summary", { error: err.message });
-    }
-  }
-
-  log.success(`Applied group order for "${groupName}"`);
 }
 
 /** Implementation of GroupManager._shapeOrderEntry; the facade in group-manager.js carries the public contract. */
@@ -573,4 +624,18 @@ export async function skipGroupTurn(combat, groupId) {
 /** Implementation of GroupManager._recalculateGroupIfReady; the facade in group-manager.js carries the public contract. */
 export async function _recalculateGroupIfReady(combat, groupId, { sendSummary = false } = {}) {
   return this._enqueueInitiativeOperation(combat, () => this._reconcileGroupInitiativeNow(combat, groupId, { sendSummary }));
+}
+
+// Restore the original value in the same update as the membership change.
+// Internal updates skip the hooks used for external membership changes.
+export function departureFields(member, targetId) {
+  const groupId = member.getFlag(MODULE_ID, "groupId");
+  if (groupId === targetId || !groupId || groupId === UNGROUPED) return {};
+  const saved = member.getFlag(MODULE_ID, NATIVE_INITIATIVE_FLAG);
+  if (!Number.isFinite(saved) || member.parent.getFlag(MODULE_ID, 'groups.' + groupId)?.initiativeMode !== INITIATIVE_MODE.SHARED) return {};
+  return {
+    initiative: saved,
+    ['flags.' + MODULE_ID + '.' + NATIVE_INITIATIVE_FLAG]: new foundry.data.operators.ForcedDeletion(),
+    ...(targetId ? { ['flags.' + MODULE_ID + '.rawInitiative']: saved } : {}),
+  };
 }

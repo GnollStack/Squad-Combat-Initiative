@@ -20,7 +20,7 @@ export const GROUP_CONFIG_FIELDS = Object.freeze({
 export const GROUP_STATE_FIELDS = Object.freeze({
   nameOrigin: "authored|actor|disposition|absent",
   initiative: "number|null", initiativeTiebreaker: "number|null", startingSize: "integer|null",
-  deletedCount: "integer", deletedCombatantIds: "string[]", moralePrompted: "boolean", captainDeathTriggered: "boolean",
+  deletedCount: "integer", deletedCombatantIds: "string[]", moralePrompted: "boolean", moralePromptId: "string|null", captainDeathTriggered: "boolean",
   initiativeSource: "computed|manual", initiativeInputs: "string",
 });
 export const PRESET_FIELDS = Object.freeze(["name", "img", "color", "initiativeMode", "discipline", "moraleTrigger"]);

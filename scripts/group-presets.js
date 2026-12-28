@@ -1,4 +1,5 @@
 /** World-scoped squad presets. Invoked with GroupManager as `this`. */
+import { newSquadColors } from "./card-appearance.js";
 import { MODULE_ID, logger, isGM, INITIATIVE_MODE, MORALE_TRIGGER, sanitizeColor, sanitizeImagePath } from "./shared.js";
 import { assertMutationAuthority } from "./mutation-authority.js";
 import { normalizeGroupConfig, PRESET_FIELDS } from "./group-contracts.js";
@@ -32,7 +33,7 @@ export async function savePreset(name, data = {}) {
   presets[presetId] = {
     name: presetName,
     img: sanitizeImagePath(data.img, "icons/svg/combat.svg"),
-    color: sanitizeColor(data.color, "#7b68ee"),
+    color: sanitizeColor(data.color, newSquadColors()[0]),
     initiativeMode: Object.values(INITIATIVE_MODE).includes(data.initiativeMode)
       ? data.initiativeMode
       : game.settings.get(MODULE_ID, "defaultInitiativeMode"),

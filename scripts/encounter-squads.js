@@ -50,19 +50,18 @@ export async function onEncounterPlaced(encounter, tokens, config = {}) {
 
   const combat = game.combats.viewed ?? game.combat;
   if (!combat) return null;
-  const tokenIds = new Set(tokens.map((token) => token.id));
-  const members = combat.combatants.filter((combatant) => tokenIds.has(combatant.tokenId));
+  const placed = new Map(tokens.map(token => [token.id, token]));
+  const members = combat.combatants.filter(c => placed.has(c.tokenId)
+    && (!c.sceneId || c.sceneId === placed.get(c.tokenId).parent?.id));
   if (!members.length) return null;
 
   // Token documents, not ids: dnd5e's placement usually leaves the encounter with no linked scene to look ids up in.
+  const captain = members.find(c => c.actor?.system?.traits?.important === true);
   const groupId = await GroupManager.createGroup(combat, {
     name: encounter?.name || unnamedGroup(),
     img: encounter?.img,
+    captainId: captain?.id ?? null,
     initiativeMode: game.settings.get(MODULE_ID, "defaultInitiativeMode"),
-  }, members.map((combatant) => tokens.find((token) => token.id === combatant.tokenId)));
-  if (!groupId) return null;
-
-  const captain = members.find((combatant) => combatant.actor?.system?.traits?.important === true);
-  if (captain) await GroupManager.setCaptain(combat, groupId, captain.id);
+  }, members.map(c => placed.get(c.tokenId)));
   return groupId;
 }

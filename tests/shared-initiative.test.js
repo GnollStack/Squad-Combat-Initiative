@@ -3,7 +3,6 @@ import assert from "node:assert/strict";
 import { environment, combat, settings, MID } from "./fixtures.js";
 environment();
 const { GroupManager } = await import("../scripts/group-manager.js");
-const { CombatEvents } = await import("../scripts/combat-events.js");
 const { calculateGroupInitiative, INITIATIVE_MODE } = await import("../scripts/shared.js");
 const { pickSharedInitiative, sharedRepresentative } = await import("../scripts/initiative-ordering.js");
 const { onEncounterPlaced } = await import("../scripts/encounter-squads.js");
@@ -96,12 +95,10 @@ test("an edit to one member moves the squad and keeps saved native rolls", async
 test("a member moved into a shared squad inherits, and restores its roll when it leaves", async () => {
   const { doc, a1, a2, b1 } = sharedSquad({ a1: 15, a2: 15, value: 15 });
   await GroupManager.moveCombatants(doc, "a", ["b1"]);
-  await CombatEvents.membershipChanged(doc, b1, "b");
   assert.deepEqual([a1.initiative, a2.initiative, b1.initiative], [15, 15, 15]);
   assert.equal(native(b1), 12);
 
   await GroupManager.moveCombatants(doc, "b", ["b1"]);
-  await CombatEvents.membershipChanged(doc, b1, "a");
   assert.equal(b1.initiative, 12);
   assert.equal(native(b1), undefined);
   assert.deepEqual([a1.initiative, a2.initiative], [15, 15]);
@@ -162,7 +159,8 @@ test("a placed encounter becomes one squad with its Important member as captain"
   assert.equal(target, doc);
   assert.deepEqual([data.name, data.img, data.initiativeMode], ["Ambush", "ambush.webp", "average"]);
   assert.deepEqual(tokens, [{ id: "t0" }, { id: "t1" }]);
-  assert.deepEqual(captain.mock.calls[0].arguments, [doc, "encounter", "a2"]);
+  assert.equal(data.captainId, "a2");
+  assert.equal(captain.mock.callCount(), 0);
 });
 
 test("an encounter with no linked scene accepts tokens from any scene, and a linked one still refuses", async () => {
@@ -208,4 +206,42 @@ test("encounter placement creates no squad when off, empty, or outside combat", 
   assert.equal(await onEncounterPlaced(encounter, [], { combatBehavior: "createCombatants" }), null);
   assert.equal(await onEncounterPlaced(encounter, [{ id: "elsewhere" }], { combatBehavior: "createCombatants" }), null);
   assert.equal(created.mock.callCount(), 0);
+});
+
+test("deleting or auto-regrouping a shared squad restores its replaced rolls directly", async () => {
+  for (const regroup of [false, true]) {
+    const { doc, a1 } = sharedSquad({ captainId: "a2" });
+    await GroupManager.finalizeGroupInitiative(doc, "a");
+    assert.equal(native(a1), 20);
+    if (regroup) await GroupManager.autoGroupCombatants(doc, { groupBy: "disposition", includeGrouped: true });
+    else await GroupManager.deleteGroup(doc, "a", { confirm: false });
+    assert.equal(a1.initiative, 20);
+    assert.equal(native(a1), undefined);
+  }
+});
+
+test("an Important NPC leads the initial Shared score, even with a later roster position", async () => {
+  environment();
+  settings.set("defaultInitiativeMode", "shared");
+  settings.set("encounterSquads", true);
+  const doc = game.combats.viewed = combat();
+  const tokens = doc.combatants.slice(0, 2).map((c, i) => {
+    c.actor.system.traits = { important: i === 1 };
+    c.tokenId = "t" + i;
+    return { id: c.tokenId };
+  });
+  const id = await onEncounterPlaced({name:"Encounter"}, tokens.reverse(), {combatBehavior:"rollInitiative"});
+  assert.equal(doc.getFlag(MID, "groups." + id).initiative, 10);
+  assert.equal(native(doc.combatants[0]), 20);
+});
+
+test("declined member rolls never contribute zero to a partial aggregate", async () => {
+  environment();
+  const doc = combat();
+  await GroupManager.resetGroupInitiative(doc, "a");
+  doc.combatants[0].actor.getInitiativeRoll = () => ({total:18, async evaluate(){}, async toMessage(){}});
+  doc.combatants[1].actor.getInitiativeRoll = () => null;
+  await GroupManager.rollGroupAndApplyInitiative(doc, "a");
+  assert.equal(doc.getFlag(MID, "groups.a.initiative"), null);
+  assert.equal(doc.combatants[0].initiative, 18);
 });

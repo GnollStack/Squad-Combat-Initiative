@@ -1,0 +1,48 @@
+<div class="sci-appearance-form">
+  <div class="form-group">
+    <label for="sci-style">{{localize "SCI.Appearance.Style"}}</label>
+    <div class="form-fields"><select id="sci-style" name="sci-style">
+      {{#each styles}}<option value="{{id}}" {{#if selected}}selected{{/if}}>{{localize label}}</option>{{/each}}
+    </select></div>
+  </div>
+  <div class="form-group">
+    <label for="sci-intensity">{{localize "SCI.Appearance.Intensity"}}</label>
+    <div class="form-fields"><select id="sci-intensity" name="sci-intensity">
+      {{#each intensities}}<option value="{{id}}" {{#if selected}}selected{{/if}}>{{localize label}}</option>{{/each}}
+    </select></div>
+  </div>
+  <div class="form-group">
+    <label for="sci-palette">{{localize "SCI.Appearance.Palette"}}</label>
+    <div class="form-fields"><select id="sci-palette" name="sci-palette">
+      {{#each palettes}}<option value="{{id}}" {{#if selected}}selected{{/if}}>{{localize label}}</option>{{/each}}
+    </select></div>
+  </div>
+  <div class="sci-swatches" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div>
+  <p class="hint">{{localize "SCI.Appearance.PaletteHint"}}</p>
+  <details>
+    <summary>{{localize "SCI.Appearance.Colors"}}</summary>
+    {{#each colors}}
+    <div class="form-group">
+      <label for="sci-color-{{key}}">{{localize label}}</label>
+      <div class="form-fields">
+        <color-picker id="sci-color-{{key}}" name="sci-{{key}}" value="{{value}}"></color-picker>
+        <button type="button" class="icon fa-solid fa-arrow-rotate-left" data-sci-clear="{{key}}" aria-label="{{clear}}" data-tooltip-text="{{clear}}"></button>
+      </div>
+    </div>
+    {{/each}}
+    <p class="hint">{{localize "SCI.Appearance.ColorHint"}}</p>
+  </details>
+  <div class="sci-appearance-preview" aria-label="{{localize 'SCI.Appearance.Preview'}}" role="group">
+    <div class="sci-squad-card sci-active-group">
+      <div class="sci-card-heading">
+        <img class="token-image" alt="" src="icons/svg/shield.svg">
+        <div class="sci-card-title"><strong class="name">{{localize "SCI.Appearance.Sample"}}</strong>
+          <div class="sci-card-meta">{{localize "SCI.Appearance.Members"}}<span class="sci-mode">{{localize "SCI.InitiativeModeName.Average"}}</span></div>
+        </div>
+        <span class="group-initiative-value">15</span><i class="fa-solid fa-chevron-up"></i>
+      </div>
+      <div class="group-children"><div class="active">{{localize "SCI.Appearance.Member"}} <strong>17</strong></div></div>
+    </div>
+  </div>
+  <button type="button" data-sci-reset><i class="fa-solid fa-arrow-rotate-left"></i>{{localize "SCI.Appearance.Reset"}}</button>
+</div>

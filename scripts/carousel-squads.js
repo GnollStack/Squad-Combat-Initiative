@@ -14,7 +14,7 @@ import { MODULE_ID, logger, canManageGroups, sanitizeColor, sanitizeImagePath, T
 import { PLAYER_MORALE_VISIBILITY } from "./settings.js";
 import { UNGROUPED, GroupManager } from "./group-manager.js";
 import { MoraleManager } from "./morale.js";
-import { getSquadCardModel, highlightSquadTokens, clearAllTokenHighlights } from "./squad-card-renderer.js";
+import { indexSquads, getSquadCardModel, highlightSquadTokens, clearAllTokenHighlights } from "./squad-card-renderer.js";
 
 export const CAROUSEL_MODULE_ID = "combat-tracker-dock";
 const REQUIRED_DOCK_METHODS = Object.freeze(["updateOrder", "autosize", "centerCurrentCombatant", "animateOrder"]);
@@ -223,12 +223,14 @@ function cardData(dock, model, members, portraits, { active, expanded, manager, 
   const { group } = model;
   const moraleVisible = setting("moraleEnabled") === true && setting("carouselShowMorale") === true
     && (manager || setting("playerMoraleVisibility") === PLAYER_MORALE_VISIBILITY.VISIBLE_MEMBERS);
-  const enemyHidden = !manager && game.settings.get(CAROUSEL_MODULE_ID, "hideEnemyInitiative") === true && !members.every(isFriendly);
+  const enemyHidden = !manager && game.settings.get(CAROUSEL_MODULE_ID, "hideEnemyInitiative") === true && !model.members.every(member => member.actor?.isOwner === true);
   // Total hit points would tell players how hurt an enemy squad is, so this stays with those who manage squads.
   const health = manager && setting("carouselShowHealth") === true ? squadHealth(model.members) : null;
   const previews = expanded ? [] : members.slice(0, setting("carouselPreviewCount")).map((member) => {
     const portrait = portraits.get(member.id);
-    return { src: sanitizeImagePath(portrait?.img, "icons/svg/mystery-man.svg"), name: portrait?.name ?? "" };
+    const alias = !manager && game.modules.get("veiled-names")?.api?.resolveName?.(member);
+    return { src: sanitizeImagePath(portrait?.img, "icons/svg/mystery-man.svg"),
+      name: alias?.concealed ? alias.label : portrait?.name ?? "" };
   });
   return {
     img: sanitizeImagePath(group.img, "icons/svg/combat.svg"),
@@ -285,7 +287,8 @@ function placeCard(dock, state, container, model, data, { active, expanded, cycl
     card.tabIndex = 0;
     card.setAttribute("role", "button");
     card.addEventListener("mouseenter", () => {
-      const current = getSquadCardModel(dock.combat, model.groupId);
+      const current = getSquadCardModel(dock.combat, model.groupId, canManageGroups(), undefined,
+        new Set(dock.portraits.filter(p => p.hasPermission !== false || p._hasTakenTurn !== false).map(p => p.combatant.id)));
       if (current) highlightSquadTokens(current);
     });
     card.addEventListener("mouseleave", clearAllTokenHighlights);
@@ -310,16 +313,29 @@ function placeCard(dock, state, container, model, data, { active, expanded, cycl
  * How many members fit in a stack opening away from the bar. Foundry's window can be short, and a stack
  * running off the screen would hide the members the wheel is meant to reach.
  */
-function stackLimit(dock, container, limit) {
+export function stackCapacity(space, portrait, button, limit) {
+  // Carousel enlarges the active portrait by 20%. In a scrolling group reserve
+  // the two buttons and the gap beside each. Round like offsetWidth/Height.
+  const normal = Math.round(portrait);
+  const extra = Math.round(portrait * 1.2) - normal;
+  const arrows = 2 * (Math.max(14, Math.round(button)) + STACK_GAP);
+  const fit = controls => Math.max(1, Math.min(limit, Math.floor((space - extra - controls) / (normal + STACK_GAP))));
+  return { full: fit(0), scrolling: fit(arrows) };
+}
+
+function stackLimits(dock, container, limit) {
   const root = getComputedStyle(document.documentElement);
   const size = parseFloat(root.getPropertyValue("--combatant-portrait-size")) || 70;
   const aspect = parseFloat(root.getPropertyValue("--combatant-portrait-aspect")) || 1.5;
-  const rect = container.getBoundingClientRect();
+  // The list includes room for Carousel's enlarged portrait. Stacks open from
+  // the edge of the squad card itself, which can be shorter than the list.
+  const card = container.querySelector(".sci-carousel-squad.sci-expanded:not(.flip-ghost)");
+  const rect = card?.offsetWidth && card.offsetHeight ? restingRect(card, container) : container.getBoundingClientRect();
   const bounds = stackBounds(rect);
-  const fits = dock.isVertical
-    ? Math.max(rect.left, window.innerWidth - rect.right) / (size + STACK_GAP)
-    : Math.max(rect.top - bounds.top, bounds.bottom - rect.bottom) / (size * aspect + STACK_GAP);
-  return Math.max(1, Math.min(limit, Math.floor(fits)));
+  const space = dock.isVertical
+    ? Math.max(rect.left, window.innerWidth - rect.right)
+    : Math.max(rect.top - bounds.top, bounds.bottom - rect.bottom);
+  return stackCapacity(space, dock.isVertical ? size : size * aspect, size * NUDGE_SLOT_WIDTH, limit);
 }
 
 /**
@@ -454,7 +470,7 @@ function applySquadLayout(dock) {
   const container = dock.element?.querySelector("#combatants");
   if (!container || state.failed) return;
   if (setting("carouselSquadCards") !== true || !dock.combat) {
-    clearLayout(dock, state);
+    if (state.slots !== null || state.cards.size) clearLayout(dock, state);
     return;
   }
 
@@ -463,14 +479,27 @@ function applySquadLayout(dock) {
   const manager = canManageGroups();
   const portraits = new Map(dock.portraits.map((portrait) => [portrait.combatant.id, portrait]));
   const models = new Map();
+  const rosters = indexSquads(combat);
+  // Carousel retains portrait objects for hidden rows. Neither a portrait
+  // object nor a friendly disposition implies permission to preview it.
+  const visible = new Set();
+  for (const portrait of portraits.values()) {
+    const member = portrait.combatant;
+    const id = member.getFlag(MODULE_ID, "groupId");
+    const hidden = !manager && (member.hidden || member.visible === false
+      || (id && combat.getFlag(MODULE_ID, "groups." + id)?.hidden)
+      || (portrait.hasPermission === false && portrait._hasTakenTurn === false && member.id !== combat.combatant?.id));
+    if (hidden) setMemberState(portrait, { collapsed: true });
+    else visible.add(member.id);
+  }
   const squadOf = (combatant) => {
     const groupId = combatant.getFlag(MODULE_ID, "groupId");
     if (!groupId || groupId === UNGROUPED) return null;
-    if (!models.has(groupId)) models.set(groupId, getSquadCardModel(combat, groupId, manager));
+    if (!models.has(groupId)) models.set(groupId, getSquadCardModel(combat, groupId, manager, rosters, visible));
     return models.get(groupId) ? groupId : null;
   };
 
-  const combatants = dock.portraits.map((portrait) => portrait.combatant).sort(combat._sortCombatants);
+  const combatants = dock.portraits.map((portrait) => portrait.combatant).filter(c => visible.has(c.id)).sort(combat._sortCombatants);
   const units = buildCarouselUnits(combatants, squadOf);
   const activeId = combat.started ? combat.combatant?.id ?? null : null;
   const activeIndex = units.findIndex((unit) => unit.members.some((member) => member.id === activeId));
@@ -486,13 +515,13 @@ function applySquadLayout(dock) {
   const stacked = direction === "away";
   const cycling = direction === "cycle";
   const configuredLimit = Math.max(1, Number(setting("carouselMembersShown")) || 1);
-  const limit = cycling ? 1 : stacked ? stackLimit(dock, container, configuredLimit) : configuredLimit;
+  const capacity = stacked ? stackLimits(dock, container, configuredLimit) : null;
   const stackVertical = stacked !== dock.isVertical;
   const fadeEdges = setting("carouselFadeEdges") === true && !cycling;
   // One at a time always shows the current member, so its order would only change what the arrows step through.
   const currentFirst = setting("carouselMemberOrder") === "current" && !cycling;
   // A saved window position means nothing in a different layout, so bring the current member back into view.
-  const layoutKey = `${direction}|${currentFirst}|${limit}`;
+  const layoutKey = `${direction}|${currentFirst}|${configuredLimit}|${capacity?.full}|${capacity?.scrolling}`;
   const follow = state.lastActive !== activeId || state.layoutKey !== layoutKey;
   state.layoutKey = layoutKey;
   const stacks = [];
@@ -517,6 +546,9 @@ function applySquadLayout(dock) {
       const shown = defeated === "dim" ? unit.members : unit.members.filter((member) => !isDown(member) || member.id === activeId);
       const active = unit.members.some((member) => member.id === activeId);
       const expanded = squadIsExpanded({ active, pinned: !!model.group.pinned, keptOpen: keepFriendly && unit.members.every(isFriendly), override: state.overrides.get(unit.groupId) });
+      // A fully visible group needs no controls. Reserve space only if it overflows.
+      const limit = cycling ? 1 : !stacked ? configuredLimit
+        : shown.length <= capacity.full ? capacity.full : capacity.scrolling;
       const sequence = currentFirst ? currentFirstOrder(shown, activeId) : shown;
       const shownActive = sequence.findIndex((member) => member.id === activeId);
       const start = squadWindowStart(sequence.length, shownActive, state.windows.get(unit.groupId) ?? 0, limit, follow && active);
@@ -662,7 +694,13 @@ function bindContainer(dock, container) {
     let frame = null;
     const observer = new ResizeObserver(() => {
       if (frame !== null) return;
-      frame = requestAnimationFrame(() => { frame = null; positionStacks(dock); });
+      frame = requestAnimationFrame(() => {
+        frame = null;
+        if (!container.isConnected || dock.element?.querySelector("#combatants") !== container) return;
+        // Autosizing can change the number of members that fit after the initial layout.
+        if (stateFor(dock).stacks.length) safeLayout(dock);
+        else positionStacks(dock);
+      });
     });
     observer.observe(container);
   }
@@ -701,6 +739,63 @@ function bindContainer(dock, container) {
   }, { capture: true });
 
   new foundry.applications.ux.ContextMenu.implementation(container, ".sci-carousel-squad", squadMenuItems(dock), { jQuery: false, fixed: true });
+}
+
+// Carousel rotates the display with CSS. The portrait array itself should
+// follow turn order, omitting any portraits Carousel filters out.
+export function portraitsInTurnOrder(dock) {
+  let index = 0;
+  for (const member of dock.combat.turns) {
+    if (dock.portraits[index]?.combatant === member) index++;
+  }
+  return index === dock.portraits.length;
+}
+
+// In Dock 5.1.1 updateCombatant first redraws one portrait, then asks for
+// a full roster sort and FLIP layout. Foundry applies the whole embedded batch
+// before firing its synchronous per-document hooks. Keep every portrait update.
+export function registerDockBatch(dockPath) {
+  const proto = CONFIG.combatTrackerDock?.CombatDock?.prototype;
+  if (game.modules.get(CAROUSEL_MODULE_ID)?.version !== "5.1.1"
+      || typeof proto?.updateCombatant !== "function" || typeof proto.reconcileCombatants !== "function") return;
+  // A native Roll All / Roll NPCs can issue separate updates for the rolls
+  // and their derived scores. Label only the originating operation, without
+  // setting SCI's internal-write flag or suppressing any document hooks.
+  Hooks.on("preUpdateCombatant", (member, changes, options) => {
+    if (!options || options.sciGroupInitiative || !Number.isFinite(changes.initiative)
+        || !GroupManager.isBulkRollInProgress(member.combat)) return;
+    const id = member.getFlag(MODULE_ID, "groupId");
+    if (id && id !== UNGROUPED && member.combat.getFlag(MODULE_ID, `groups.${id}`)) {
+      options.sciDockNativeCombat = member.combat.id;
+    }
+  });
+  const active = new WeakMap();
+  const drawn = new WeakMap();
+  libWrapper.register(MODULE_ID, dockPath + ".updateCombatant", function (next, member, changes, options, ...rest) {
+    // Foundry shares the options object within each update on each client.
+    // Different operations must never share a layout, even within one tick.
+    const native = options?.sciDockNativeCombat && options.sciDockNativeCombat === member?.combat?.id
+      && Number.isFinite(changes?.initiative) && Object.keys(changes).every(k => k === "_id" || k === "_stats" || k === "initiative");
+    const batch = native ? options : options?.sciGroupInitiative && options.sciInitiativeBatch;
+    const previous = active.get(this);
+    if (batch && member?.combat === this.combat && changes && "initiative" in changes && !("defeated" in changes))
+      active.set(this, batch);
+    else active.delete(this);
+    try { return next(member, changes, options, ...rest); }
+    finally {
+      if (previous) active.set(this, previous);
+      else active.delete(this);
+    }
+  }, "WRAPPER");
+  libWrapper.register(MODULE_ID, dockPath + ".reconcileCombatants", function (next, ...args) {
+    const batch = active.get(this);
+    if (!batch || args[0] != null || args.length > 1 || !this.element?.isConnected) return next(...args);
+    if (drawn.get(this) === batch) return;
+    const result = next(...args);
+    drawn.set(this, batch);
+    queueMicrotask(() => { if (drawn.get(this) === batch) drawn.delete(this); });
+    return result;
+  }, "MIXED");
 }
 
 /**
@@ -755,16 +850,51 @@ export function registerCarouselSquads() {
     return result;
   }, "WRAPPER");
 
+  try { registerDockBatch(dockPath); }
+  catch (error) { logger.warn("Carousel will use ordinary initiative layout", error); }
+
+  const checkOrder = new WeakSet();
   const refresh = foundry.utils.debounce(() => {
     const dock = ui.combatDock;
-    if (dock?.element && dock.portraits?.length) dock.animateOrder();
+    if (!dock?.element || !dock.portraits?.length) return;
+    // A squad score is a Combat flag. Dock 5.1.1 last sorted the portraits
+    // when the individual rolls arrived, before SCI applied those scores.
+    if (checkOrder.delete(dock) && dock.combat?.turns && !portraitsInTurnOrder(dock)) {
+      dock.reconcileCombatants();
+      return;
+    }
+    if (setting("carouselSquadCards") === true || stateFor(dock).slots !== null) dock.animateOrder();
   }, 50);
-  Hooks.on("updateCombat", (combat, changed) => { if (changed.flags?.[MODULE_ID]) refresh(); });
-  Hooks.on("updateCombatant", refresh);
-  Hooks.on("updateActor", refresh);
+  const enabled = () => ui.combatDock?.combat && setting("carouselSquadCards") === true;
+  Hooks.on("updateCombat", (combat, changed) => {
+    const dock = ui.combatDock;
+    if (combat !== dock?.combat) return;
+    if (changed.flags?.[MODULE_ID]?.groups && game.modules.get(CAROUSEL_MODULE_ID)?.version === "5.1.1"
+        && typeof dock.reconcileCombatants === "function") {
+      checkOrder.add(dock);
+      refresh();
+    } else if (enabled() && (changed.flags?.[MODULE_ID] || changed.flags?.["veiled-names"])) refresh();
+  });
+  Hooks.on("updateCombatant", member => { if (enabled() && member.parent === ui.combatDock.combat) refresh(); });
+  Hooks.on("updateActor", actor => {
+    if (enabled() && ui.combatDock.combat.combatants.some(c => c.actor === actor || c.token?.baseActor === actor)) refresh();
+  });
   // An unlinked token's hit points change through its delta.
-  Hooks.on("updateToken", (_document, changed) => { if ("disposition" in changed || "delta" in changed) refresh(); });
-  Hooks.on("updateSetting", (document) => { if (document.key?.startsWith(`${MODULE_ID}.carousel`)) refresh(); });
+  Hooks.on("updateToken", (token, changed) => {
+    if (enabled() && ("disposition" in changed || "delta" in changed || "flags" in changed || "name" in changed)
+        && ui.combatDock.combat.combatants.some(c => c.token === token)) refresh();
+  });
+  // First saves create a world Setting. Reset can delete it. Presentation
+  // changes must not wait for the next combatant update or a busy animation.
+  const immediate = new Set(["moraleEnabled", "playerMoraleVisibility", "carouselShowMorale",
+    "carouselDimDefeated", "carouselShowHealth", "carouselShowNext", "carouselShowInitiative",
+    "carouselShowCaptain"].map(key => MODULE_ID + "." + key));
+  const onSetting = settingDoc => {
+    if (immediate.has(settingDoc.key)) {
+      if (enabled() && ui.combatDock.element && ui.combatDock.portraits?.length) safeLayout(ui.combatDock);
+    } else if (settingDoc.key?.startsWith(MODULE_ID + ".carousel")) refresh();
+  };
+  for (const event of ["createSetting", "updateSetting", "deleteSetting"]) Hooks.on(event, onSetting);
   // The pause banner takes space away from a stack, so the layout follows it, including its first render, which
   // can come after the dock's.
   Hooks.on("pauseGame", refresh);
