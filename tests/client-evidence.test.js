@@ -146,7 +146,7 @@ test("invisible members and stale card or expansion IDs cannot bypass local filt
   const cards = ["concealed","stale"].map(groupKey => ({
     dataset:{groupKey}, classList:{contains:()=>false}, querySelector:()=>null,
   }));
-  ui.combatDock = { element:{ querySelector:()=>({querySelectorAll:()=>cards}) } };
+  ui.combat.element = { querySelectorAll: () => cards };
   const d = diagnosticsOf();
   for (const state of [combat, null]) {
     game.combat = state;

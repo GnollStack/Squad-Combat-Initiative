@@ -24,6 +24,7 @@ import {
 import { registerSettings, migrateLegacySettings, VISIBILITY_SYNC_MODE, DEBUG_LEVELS, HIGHLIGHT_VISIBILITY } from "./settings.js";
 import {
   onDeleteCombat,
+  onPreCreateCombatant,
   onCreateCombatant,
   onUpdateCombat,
   onDeleteCombatant,
@@ -34,10 +35,8 @@ import { groupHeaderRendering, clearAllTokenHighlights } from "./group-header-re
 import { GroupManager, INITIATIVE_UPDATE_OPTION, UNGROUPED } from "./group-manager.js";
 import { overrideRollMethods } from "./rolling-overrides.js";
 import { registerEncounterSquads } from "./encounter-squads.js";
-import { registerCarouselSquads } from "./carousel-squads.js";
 import { organizeSquadSettings } from "./settings.js";
 import { registerAppearanceMenu, refreshAppearance } from "./card-appearance.js";
-import { registerCarouselMenu } from "./carousel-settings.js";
 import { MoraleManager, DISCIPLINE } from "./morale.js";
 import { isMutationAuthority, registerMutationAuthority } from "./mutation-authority.js";
 import { CombatEvents, handleActorCasualties, cleanupDeletedCombat } from "./combat-events.js";
@@ -55,7 +54,6 @@ Hooks.once("init", () => {
   registerMutationAuthority();
   registerDiagnosticsSocket();
   registerAppearanceMenu();
-  registerCarouselMenu();
   Hooks.on("renderSettingsConfig", organizeSquadSettings);
   // dnd5e builds its status registry from conditionTypes at i18nInit, after every init hook.
   if (CONFIG.DND5E?.conditionTypes && !("fleeing" in CONFIG.DND5E.conditionTypes)) {
@@ -64,6 +62,9 @@ Hooks.once("init", () => {
 });
 
 Hooks.once("ready", async () => {
+  if (game.user.isGM && game.modules.get("combat-tracker-dock")?.active) {
+    ui.notifications.warn(game.i18n.localize("SCI.Errors.IncompatibleTracker"));
+  }
   refreshAppearance();
   try {
     await migrateLegacySettings();
@@ -82,7 +83,6 @@ Hooks.once("ready", async () => {
   groupHeaderRendering();
   overrideRollMethods();
   const encounterSquadsRegistered = registerEncounterSquads();
-  const carouselSquadsRegistered = registerCarouselSquads();
   for (const combat of game.combats ?? []) { combat.prepareData(); refreshCombatOrder(combat); }
   try { await migrateWorldData(); }
   catch (error) { logger.error("SCI startup reconciliation failed", error); ui.notifications.error(error.message); }
@@ -94,7 +94,6 @@ Hooks.once("ready", async () => {
   const mod = game.modules.get(MODULE_ID);
   if (mod) {
     mod.__encounterSquadsRegistered = encounterSquadsRegistered;
-    mod.__carouselSquadsRegistered = carouselSquadsRegistered;
     mod.api = {
       // Group Management
       createGroup: GroupManager.createGroup.bind(GroupManager),
@@ -168,6 +167,8 @@ Hooks.once("ready", async () => {
     logger.info("Public API registered");
   }
 
+  // Register after startup so other pre-create listeners can set an explicit squad first.
+  Hooks.on("preCreateCombatant", onPreCreateCombatant);
   logger.success("Module ready");
 });
 

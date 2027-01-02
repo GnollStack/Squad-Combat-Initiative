@@ -24,7 +24,7 @@ import {
 import { planSquads } from "./auto-group.js";
 import { CombatEvents } from "./combat-events.js";
 import { isMutationAuthority } from "./mutation-authority.js";
-import { GroupManager } from "./group-manager.js";
+import { GroupManager, UNGROUPED } from "./group-manager.js";
 import { openPresetManager } from "./preset-manager.js";
 import { GroupContextMenuManager } from "./group-context-menu.js";
 import { getPluralRules } from "./rolling-overrides.js";
@@ -72,6 +72,41 @@ export function combatTrackerRendering(_app, html) {
 export function onDeleteCombat(combat) {
   expandStore.remove(combat.id);
   logger.trace("Cleaned up combat data", { fn: "onDeleteCombat", data: { combatId: combat.id } });
+}
+
+// Only fill a missing value. Inputs and the pending document may differ if another
+// listener supplied a squad or an explicit removal. Leave unusual imports to the GM.
+function canDefaultMembership(row) {
+  if (!row || typeof row !== "object" || Array.isArray(row)) return false;
+  const path = "flags." + MODULE_ID;
+  if (Object.keys(row).some(key => key === "-=flags" || key === path || key === "flags.-=" + MODULE_ID
+    || key.startsWith(path + "."))) return false;
+  const flags = row.flags;
+  if (flags === undefined) return true;
+  if (!flags || typeof flags !== "object" || Array.isArray(flags) || Object.hasOwn(flags, "-=" + MODULE_ID)) return false;
+  if (!Object.hasOwn(flags, MODULE_ID)) return true;
+  const scope = flags[MODULE_ID];
+  return !!scope && typeof scope === "object" && !Array.isArray(scope)
+    && !Object.hasOwn(scope, "groupId") && !Object.hasOwn(scope, "-=groupId");
+}
+
+/** Supply the ordinary default in the initiating client's pending create, before it goes to the server. */
+export function onPreCreateCombatant(member, data, options, userId) {
+  try {
+    if (!game.user?.id || userId !== game.user.id || !game.users.activeGM) return;
+    if (options?.sciGroupInitiative || options?.keepId || options?.keepEmbeddedIds || options?.noHook) return;
+    const combat = member.parent;
+    if (!combat?.id || combat.pack || game.combats.get(combat.id) !== combat || member.id || data?._id) return;
+    const source = member._source;
+    if (!source?.tokenId || !source.sceneId || !source.actorId || source.group || data?.group) return;
+    if (!canDefaultMembership(data) || !canDefaultMembership(source)) return;
+    const token = game.scenes.get(source.sceneId)?.tokens.get(source.tokenId);
+    if (!token || token.actorId !== source.actorId || (!game.user.isGM && !token.isOwner)) return;
+    member.updateSource({ ["flags." + MODULE_ID + ".groupId"]: UNGROUPED });
+  } catch (error) {
+    // Never veto creation. The active GM still checks the committed member.
+    logger.warn("Could not initialize combatant membership before creation", { data: error.message });
+  }
 }
 
 /**

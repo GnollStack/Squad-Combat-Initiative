@@ -3,7 +3,7 @@ import test from "node:test";
 import {readFileSync} from "node:fs";
 
 const AsyncFunction=Object.getPrototypeOf(async function(){}).constructor;
-const names=["carousel-stacks","encounter-teardown","morale-single-effect"];
+const names=["encounter-teardown","morale-single-effect"];
 function fixture(name) {
   const spec=JSON.parse(readFileSync(new URL("./scenarios/"+name+".json",import.meta.url)));
   const docs=new Map(),writes=[],removed=[];

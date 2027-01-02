@@ -52,13 +52,6 @@ const SETTINGS_KEYS = Object.freeze([
   "defaultGroupPinned",
   "defaultInitiativeMode",
   "encounterSquads",
-  "carouselSquadCards",
-  "carouselMembersShown",
-  "carouselPreviewCount",
-  "carouselExpandDirection",
-  "carouselMemberOrder",
-  "carouselCollapse",
-  "carouselDefeated",
   "visibilitySyncMode",
   "groupTokenHighlight",
   "debugLevel",
@@ -102,10 +95,8 @@ const MODULE_ASSETS = Object.freeze([
   "scripts/auto-group.js",
   "scripts/group-presets.js",
   "scripts/encounter-squads.js",
-  "scripts/carousel-squads.js",
   "scripts/card-appearance.js",
   "templates/dialogs/card-appearance.hbs",
-  "scripts/carousel-settings.js",
   "scripts/group-context-menu.js",
   "scripts/initiative-ordering.js",
   "scripts/rolling-overrides.js",
@@ -113,13 +104,10 @@ const MODULE_ASSETS = Object.freeze([
   "scripts/diagnostics.js",
   "scripts/diagnostics-automation.js",
   "styles/styles.css",
-  "styles/carousel.css",
   "templates/dialogs/group-form.hbs",
   "templates/dialogs/auto-group.hbs",
   "templates/dialogs/text-prompt.hbs",
   "templates/tracker/squad-card.hbs",
-  "templates/carousel/squad-card.hbs",
-  "templates/dialogs/carousel-settings.hbs",
   "templates/chat/initiative-summary.hbs",
   "templates/chat/morale-check.hbs",
   "templates/chat/morale-single.hbs",
@@ -576,11 +564,6 @@ async function validateSettings(_args = {}) {
   validateBooleanSetting(settings, "autoCollapseGroups", errors);
   validateBooleanSetting(settings, "defaultGroupPinned", errors);
   validateBooleanSetting(settings, "encounterSquads", errors);
-  validateBooleanSetting(settings, "carouselSquadCards", errors);
-  validateChoiceSetting(settings, "carouselExpandDirection", ["along", "away", "cycle"], errors);
-  validateChoiceSetting(settings, "carouselMemberOrder", ["turn", "current"], errors);
-  validateChoiceSetting(settings, "carouselCollapse", ["all", "hostile"], errors);
-  validateChoiceSetting(settings, "carouselDefeated", ["dim", "count"], errors);
   validateBooleanSetting(settings, "enableMcpDiagnostics", errors);
   validateBooleanSetting(settings, "allowMutatingDiagnostics", errors);
   validateBooleanSetting(settings, "moraleEnabled", errors);
@@ -998,12 +981,6 @@ async function runSmokeChecks(args) {
     pass: !!CONFIG.DND5E?.conditionTypes?.fleeing && !!CONFIG.statusEffects?.fleeing,
   }));
 
-  addTest("Carousel wrappers match Carousel's availability", () => {
-    const active = !!game.modules.get("combat-tracker-dock")?.active;
-    const registered = game.modules.get(MODULE_ID)?.__carouselSquadsRegistered === true;
-    return { pass: registered === active, active, registered };
-  });
-
   addTest("Encounter placement wrapper registered", () => ({
     pass: game.modules.get(MODULE_ID)?.__encounterSquadsRegistered === true,
   }));
@@ -1331,20 +1308,6 @@ function normalizeCount(value, fallback) {
   return Number.isFinite(number) ? Math.max(0, Math.trunc(number)) : fallback;
 }
 
-/** What this client's carousel shows, so another client can check permission rules from the DOM. */
-function summarizeCarouselCards() {
-  const list = ui.combatDock?.element?.querySelector?.("#combatants");
-  if (!list) return null;
-  return [...list.querySelectorAll(".sci-carousel-squad:not(.flip-ghost)")].map((card) => ({
-    groupId: card.dataset.groupKey,
-    expanded: card.classList.contains("sci-expanded"),
-    upNext: card.classList.contains("sci-next"),
-    hasHealth: !!card.querySelector(".sci-carousel-squad-health"),
-    canPin: !!card.querySelector("button[data-sci-carousel-pin]"),
-    pinned: !!card.querySelector(".sci-carousel-pin.pinned"),
-  }));
-}
-
 /**
  * Player-side snapshot for support diagnostics. Runs on any client, so it applies no gate, and it stays
  * read-only and under 16 kB.
@@ -1364,7 +1327,7 @@ function buildClientEvidence() {
     user,
     scene,
     runtime,
-    settings: { ...settings, carouselSquadCards: getSettingValue("carouselSquadCards") },
+    settings,
     moduleState: { combat: combat ? combatState : null, localUi },
   };
   // The legacy GM comparison still consumes the full snapshot. The local
@@ -1384,10 +1347,10 @@ function buildClientEvidence() {
     }).filter(g=>g.memberCount);
   }
   if (!user?.isGM) {
-    // The dock and expansion cache can outlive a group or even the encounter.
+    // The expansion cache can outlive a group or even the encounter.
     const allowed = new Set((combatState.groups ?? []).map(group => group.id));
     localUi.expandedGroupIds = localUi.expandedGroupIds.filter(id => allowed.has(id));
-    if (localUi.carouselCards) localUi.carouselCards = localUi.carouselCards.filter(card => allowed.has(card.groupId));
+    if (localUi.trackerCards) localUi.trackerCards = localUi.trackerCards.filter(card => allowed.has(card.groupId));
   }
   const fits = () => new TextEncoder().encode(JSON.stringify({success:true,...evidence})).length <= CLIENT_EVIDENCE_MAX_BYTES;
   if (combat && !fits()) {
@@ -1441,7 +1404,11 @@ function createClientSnapshot({ includeDom = false, requestId = null, readExpand
       expandedGroupIds: combat ? readExpanded(combat.id).sort() : [],
       visibilitySyncGuardSize: visibilitySyncInProgress.size,
       groupRowsInDom: includeDom ? countGroupRowsInDom() : null,
-      carouselCards: includeDom ? summarizeCarouselCards() : null,
+      trackerCards: includeDom ? Array.from(ui.combat?.element?.querySelectorAll?.("li.sci-combatant-group[data-group-key]") ?? [], row => ({
+        groupId: row.dataset.groupKey,
+        canPin: !!row.querySelector('[data-sci-action="pin"]'),
+        pinned: !!row.querySelector(".group-pin.pinned"),
+      })) : null,
     },
     runtime: {
       contractVersion: 3,

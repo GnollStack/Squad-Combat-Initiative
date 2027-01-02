@@ -109,7 +109,7 @@ const { comparisonSummary, withPriorComparisons } = await import("../scripts/dia
 
 function peers(status = "passed") {
   return { status, assertions: [], missingClients: [],
-    clientSnapshots: [true, false].map((isGM, i) => ({ user: { id: String(i), isGM }, localUi: { carouselCards: [] } })) };
+    clientSnapshots: [true, false].map((isGM, i) => ({ user: { id: String(i), isGM }, localUi: { trackerCards: [] } })) };
 }
 
 test("the last large comparison cannot overwrite earlier missing or failed clients", () => {
@@ -126,9 +126,9 @@ test("the last large comparison cannot overwrite earlier missing or failed clien
   }
 });
 
-test("before and after pin require both roles and their actual dock snapshots", () => {
+test("before and after pin require both roles and their actual sidebar snapshots", () => {
   const before = peers(), after = peers();
-  delete before.clientSnapshots[0].localUi.carouselCards;
+  delete before.clientSnapshots[0].localUi.trackerCards;
   after.clientSnapshots.pop();
   const stages = [comparisonSummary("before pin", before, true), comparisonSummary("after pin", after, true)];
   const result = withPriorComparisons(peers(), stages);

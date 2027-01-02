@@ -20,7 +20,7 @@
 [data-sci-intensity="normal"] { --sci-strength: 85%; --sci-wash: 17%; }
 [data-sci-intensity="strong"] { --sci-strength: 100%; --sci-wash: 24%; }
 
-.sci-squad-card, .sci-carousel-squad, .sci-chat-card, .combatant-portrait.sci-carousel-member {
+.sci-squad-card, .sci-chat-card {
   --sci-surface: light-dark(var(--color-light-2), var(--color-cool-5));
   --sci-text: var(--color-text-primary);
   --sci-line: color-mix(in srgb, var(--sci-text) 18%, transparent);
@@ -160,11 +160,11 @@
 .sci-squad-card .sci-more.sci-open-up > div { top: auto; bottom: 100%; }
 .sci-squad-card .sci-more > div .combat-button { justify-content: flex-start; }
 .sci-settings { margin-block: 0 8px; min-width: 0; }
-.sci-settings legend, .sci-plan legend, #sci-carousel-settings legend { font-weight: 600; }
+.sci-settings legend, .sci-plan legend { font-weight: 600; }
 .sci-settings .sci-inactive { opacity: .6; }
 .sci-settings:has(.form-group):not(:has(.form-group:not([hidden], .hidden))) { display: none; }
 .sci-tools, .sci-tools section, .sci-plan { display: grid; gap: 8px; min-width: 0; }
-.sci-tools [hidden], #sci-carousel-settings .form-group[hidden] { display: none; }
+.sci-tools [hidden] { display: none; }
 .sci-tools select, .sci-tools input[type=text] { width: 100%; margin-top: 4px; }
 .sci-tools p, .sci-plan p { margin: 0; }
 .sci-plan p:empty { display: none; }
@@ -197,12 +197,11 @@
 .sci-squad-card .sci-turn > button strong { flex: none; }
 .sci-tools .sci-list > div strong { flex: none; }
 .sci-tools .sci-list > div span { min-width: 0; }
-.sci-squad-card img.token-image, .sci-carousel-squad-icon {
+.sci-squad-card img.token-image {
   background-color: light-dark(rgb(35 28 24 / 48%), transparent);
 }
 dialog.application:has(.sci-tools, .sci-plan, #g-name, #sci-prompt-input, [data-preset-action], #sci-assignment, .sci-confirm) footer.form-footer,
-#sci-card-appearance footer.form-footer,
-#sci-carousel-settings footer.form-footer {
+#sci-card-appearance footer.form-footer {
   background: transparent;
   padding: 10px 0 0;
   border-top: 1px solid color-mix(in srgb, var(--color-text-primary) 20%, transparent);

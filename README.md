@@ -17,6 +17,8 @@
 
 </div>
 
+> **Updating from 14.5.0 or earlier?** Squad Combat Initiative is no longer compatible with **Carousel Combat Tracker** due to performance issues. Disable Carousel in **Manage Modules** and reload all clients. Your existing squads stay in Foundry’s Combat Tracker.
+
 ---
 
 <div align="center">
@@ -31,7 +33,6 @@
 | **[Tracker controls](#group-header-controls)** | Roll, skip, rally, rename, and change squad icons from the sidebar or popout. |
 | **[Display and visibility](#group-header-controls)** | Choose card detail, collapse members, and control player morale summaries. |
 | **[Captains and morale](#squad-morale)** | Let leaders and casualties affect whether living members hold or break. |
-| **[Carousel squad cards](#carousel-squad-cards)** | Collapse squads to one card each in Carousel Combat Tracker. |
 
 *Individual Foundry combatant rows remain available beneath each squad card.*
 
@@ -92,7 +93,7 @@ Each squad appears as a card in the combat tracker, with its members listed unde
 
 Create custom groups from selected tokens, build empty groups for drag/drop setup, or auto-group combatants by actor or token disposition. Existing groups are skipped unless you choose to regroup them.
 
-With Veiled Names enabled, the tracker and Carousel use each viewer’s squad and captain labels. Older squads whose titles match a current member’s actor name, including numbered duplicates such as **Bone Devil 2**, use the same concealment rule. The GM keeps the saved title. Set a public squad alias in Veiled Names to choose exactly what players see.
+With Veiled Names enabled, the tracker uses each viewer’s squad and captain labels. Older squads whose titles match a current member’s actor name, including numbered duplicates such as **Bone Devil 2**, use the same concealment rule. The GM keeps the saved title. Set a public squad alias in Veiled Names to choose exactly what players see.
 
 | Method | What it does |
 | --- | --- |
@@ -252,7 +253,7 @@ Adjust **Squad color intensity** or open **Customize colors** to override the ca
 
 </div>
 
-**New squad colors** offers the Muted and Original palettes. New squads use a free color when possible. Existing squads and saved presets keep their colors. Edit a squad to change its individual accent. Appearance also applies to the module’s Carousel cards and new chat cards.
+**New squad colors** offers the Muted and Original palettes. New squads use a free color when possible. Existing squads and saved presets keep their colors. Edit a squad to change its individual accent. Appearance also applies to new chat cards.
 
 On a narrow tracker, action icons give way to the labels. Controls can move to another line when they need more room.
 
@@ -342,79 +343,6 @@ Morale chat cards are GM-only and include DC, modifier, and result breakdowns.
 
 </details>
 
-<a id="carousel-squad-cards"></a>
-
-<details>
-<summary><strong>Carousel Combat Tracker squad cards</strong></summary>
-
-**Turn a long carousel into one card per squad.**
-
-[Carousel Combat Tracker](https://foundryvtt.com/packages/combat-tracker-dock) by [TheRipper93](https://foundryvtt.com/creators/theripper93/) is a separate module, and this feature builds on it. SCI doesn't include or change any of its files.
-
-With Carousel enabled, go to **Configure Settings → Squad Combat Initiative → Carousel Settings** and tick **Show squad cards in the carousel**. Each squad collapses to one card, and the squad taking its turn opens up with the current member in view. Ungrouped combatants keep their normal portraits. If Carousel isn't enabled in the world, the button is greyed out and says why. Carousel can slow initiative rolls in large encounters even with squad cards off.
-
-| Expand direction | How a squad opens |
-| --- | --- |
-| Along the carousel (default) | Members sit beside the card in the bar. |
-| Away from the carousel | Members drop down from the card, or open upward if there isn't room below. A vertical carousel opens sideways. |
-| One at a time | One member sits beside the card, so the bar stays the same width. A counter and arrows on the card step through the squad. |
-
-<div align="center">
-
-<img width="863" height="113" alt="A squad's members beside its card in the carousel" src="https://raw.githubusercontent.com/GnollStack/bakshis-bazaar-archives/main/squad-combat-initiative/images/squad-combat-initiative-carousel-squads.png" />
-
-*Along the carousel.*
-
-</div>
-
-<div align="center">
-
-<img width="167" height="624" alt="A squad opening downward from its card" src="https://raw.githubusercontent.com/GnollStack/bakshis-bazaar-archives/main/squad-combat-initiative/images/squad-combat-initiative-carousel-stack.png" />
-
-*Away from the carousel, with the current member first.*
-
-</div>
-
-<div align="center">
-
-<img width="536" height="113" alt="A squad card showing one member at a time" src="https://raw.githubusercontent.com/GnollStack/bakshis-bazaar-archives/main/squad-combat-initiative/images/squad-combat-initiative-carousel-one-at-a-time.png" />
-
-*One at a time.*
-
-</div>
-
-| Member order | What you see |
-| --- | --- |
-| Turn order (default) | The list stays still and the current member moves along it. |
-| Current member first | The current member stays next to the card, and whoever just acted moves to the end. |
-
-The scroll wheel moves through an open squad without changing the combat. The view catches up to the current member on the next turn.
-
-| On a card | What it does |
-| --- | --- |
-| Click | Opens or collapses the squad on your own screen until the turn moves to another squad. Anyone can do this. |
-| Pin | Keeps the squad open for everyone. It's the same pin as in the tracker, and only GMs and Assistants can change it. |
-| Hover | Highlights the squad's tokens, following your highlight setting. |
-| Right-click | Roll, Skip, Morale, Rally, select tokens, and hide or show the squad, for GMs and Assistants. |
-
-**Carousel Settings** also has these options:
-
-| Setting | Default |
-| --- | --- |
-| Members shown when expanded | 5 |
-| Mini portraits on a collapsed card | 3 |
-| Squads that collapse | All squads, or keep friendly squads expanded |
-| Defeated members | Show them dimmed, or count them only |
-| Fade the edges of expanded squads | On; only a side with more members hidden fades |
-| Show the squad's health on the card | On; only GMs and Assistants see it |
-| Highlight the squad that's up next | On |
-| Dim fully defeated squads | On |
-| Show initiative, Broken members, and the captain's crown | On |
-
-Players only see what they could already see: hidden squads have no card, Broken counts follow **Player Morale Visibility**, and initiative follows Carousel's **Hide Enemy Initiative**. Squad members can't be dragged to reorder while cards are on.
-
-</details>
-
 ---
 
 <div align="center">
@@ -429,7 +357,6 @@ Players only see what they could already see: hidden squads have no card, Broken
 | --- | --- |
 | **Large enemy waves** | Combine many similar creatures into readable squads. |
 | **Military encounters** | Give units names, colors, captains, and morale. |
-| **Large battles in Carousel Combat Tracker** | Collapse squads to one card each and expand only the squad taking its turn. |
 | **Prepared encounters** | Place a dnd5e Encounter actor and its members become one squad. |
 | **Boss support crews** | Make minions act together while still tracking their individual bodies. |
 | **Stealth or reinforcements** | Hide a whole group from players until it joins the fight. |
@@ -445,18 +372,6 @@ Players only see what they could already see: hidden squads have no card, Broken
 6. Enable morale and use **Captain Death** or **Both** as the trigger.
 
 The guards roll together in the tracker, but the sergeant's fate matters.
-
-</details>
-
-<details>
-<summary><strong>Recipe: a big fight in the carousel</strong></summary>
-
-1. Install and enable **Carousel Combat Tracker**.
-2. Open **Carousel Settings** and tick **Show squad cards in the carousel**.
-3. Set **Expand direction** to **One at a time** if your carousel is crowded, or **Away from the carousel** to see more of the squad at once.
-4. Group your combatants and start combat.
-
-Each squad takes one spot in the bar until its turn comes around.
 
 </details>
 
@@ -495,7 +410,6 @@ Each squad takes one spot in the bar until its turn comes around.
 | Foundry VTT | v14 only, build 14.367 or later; verified on 14.371 |
 | [D&D 5e System](https://github.com/foundryvtt/dnd5e) | 6.0.6 or later; verified on 6.1.2 |
 | [libWrapper](https://github.com/ruipin/fvtt-lib-wrapper) | Required; tested with 1.13.5.1 |
-| [Carousel Combat Tracker](https://foundryvtt.com/packages/combat-tracker-dock) by [TheRipper93](https://foundryvtt.com/creators/theripper93/) | Optional; tested with 5.1.1 |
 
 <details>
 <summary><strong>Upgrading from 14.1.x or earlier</strong></summary>
@@ -522,7 +436,7 @@ After updating, reload every connected client.
 
 **Required modules:** **libWrapper**, for group ordering and group-aware **Roll All** and **Roll NPCs**. Keep it enabled.
 
-**Optional modules:** [Carousel Combat Tracker](https://foundryvtt.com/packages/combat-tracker-dock) by [TheRipper93](https://foundryvtt.com/creators/theripper93/), tested with **5.1.1**, for squad cards in the carousel. SCI works without it. If a future Carousel version changes what SCI relies on, you get the normal carousel instead.
+**Incompatible module** — Carousel Combat Tracker (`combat-tracker-dock`). In large encounters we measured long delays adding combatants with Carousel enabled, even with squad cards switched off. SCI has removed its Carousel cards and settings. Disable Carousel in **Manage Modules** before using SCI.
 
 ---
 

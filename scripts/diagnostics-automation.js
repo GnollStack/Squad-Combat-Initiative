@@ -26,17 +26,6 @@ const MUTATION_SETTING_KEYS = Object.freeze([
   "defaultGroupPinned",
   "defaultInitiativeMode",
   "encounterSquads",
-  "carouselSquadCards",
-  "carouselMembersShown",
-  "carouselPreviewCount",
-  "carouselExpandDirection",
-  "carouselMemberOrder",
-  "carouselFadeEdges",
-  "carouselShowHealth",
-  "carouselShowNext",
-  "carouselDimDefeated",
-  "carouselCollapse",
-  "carouselDefeated",
   "groupTokenHighlight",
   "visibilitySyncMode",
   "moraleEnabled",
@@ -597,562 +586,49 @@ export async function runAutomation(args = {}, context = {}) {
       }
     });
 
-    await runAutomationStep(steps, "carousel squad cards collapse and expand", async () => {
-      if (game.modules.get(MODULE_ID)?.__carouselSquadsRegistered !== true) return { skipped: true, reason: "Carousel Combat Tracker is not active" };
-      const [alpha, bravo, charlie] = state.actors;
-      const tokens = await createFixtureTokens(scene, [alpha, alpha, alpha, alpha, alpha, bravo, bravo, charlie], marker);
-      const combat = await createFixtureCombat(scene, tokens, marker);
-      const savedPosition = savedDockPosition();
-      let fitted = false;
-      try {
-        await setFixtureSetting(MODULE_ID, "carouselExpandDirection", "along");
-        await setFixtureSetting(MODULE_ID, "carouselMemberOrder", "turn");
-        await setFixtureSetting(MODULE_ID, "carouselFadeEdges", true);
-        await setFixtureSetting(MODULE_ID, "carouselShowHealth", true);
-        await setFixtureSetting(MODULE_ID, "carouselShowNext", true);
-        await setFixtureSetting(MODULE_ID, "carouselDimDefeated", true);
-        await setFixtureSetting(MODULE_ID, "carouselCollapse", "all");
-        await setFixtureSetting(MODULE_ID, "carouselMembersShown", 3);
-        await setFixtureSetting(MODULE_ID, "carouselPreviewCount", 2);
-        await setFixtureSetting(MODULE_ID, "carouselDefeated", "dim");
-        await combat.activate();
-        await waitForCondition(() => ui.combatDock?.combat === combat && ui.combatDock.element?.querySelector("#combatants .combatant-portrait"), 5000);
-        const dock = ui.combatDock;
-        assertAutomationCondition(dock?.combat === combat, "The carousel did not open for the fixture encounter.");
-        const list = dock.element.querySelector("#combatants");
-
-        const members = tokens.map((token) => combat.combatants.find((combatant) => combatant.tokenId === token.id));
-        const portrait = (member) => list.querySelector(`.combatant-portrait[data-combatant-id="${member.id}"]`);
-        const shown = (group) => group.filter((member) => getComputedStyle(portrait(member)).display !== "none").map((member) => member.id);
-        const createSquad = async (label, squad) => {
-          const groupId = await GroupManager.createGroup(combat, { name: fixtureName(runId, label), img: "icons/svg/combat.svg", color: "#33aaff", pinned: false, hidden: false }, []);
-          await markFixtureGroup(combat, groupId, marker);
-          await GroupManager.addCombatantsToGroup(combat, groupId, squad.map((member) => member.id));
-          return groupId;
-        };
-        const large = members.slice(0, 5), small = members.slice(5, 7), loner = members[7];
-        const largeId = await createSquad("Carousel Large", large);
-        const smallId = await createSquad("Carousel Small", small);
-        const settle = () => settleFixture(combat);
-        // Carousel animates removed elements with temporary .flip-ghost clones.
-        const cards = () => [...list.querySelectorAll(".sci-carousel-squad:not(.flip-ghost)")].map((card) => card.dataset.groupKey);
-
-        await setFixtureSetting(MODULE_ID, "carouselSquadCards", false);
-        await settle();
-        assertAutomationCondition(!cards().length && shown(large).length === 5, "Squad cards appeared while the setting was off.", { cards: cards(), shown: shown(large) });
-
-        await setFixtureSetting(MODULE_ID, "carouselSquadCards", true);
-        await settle();
-        assertAutomationCondition(cards().length === 2, "Each squad did not get one card.", { cards: cards() });
-        assertAutomationCondition(!shown(large).length && !shown(small).length && shown([loner]).length === 1, "Squads were not collapsed before combat started, or an ungrouped portrait was hidden.", { large: shown(large), small: shown(small) });
-        const preview = list.querySelector(`.sci-carousel-squad[data-group-key="${largeId}"]:not(.flip-ghost) .sci-carousel-squad-previews`);
-        assertAutomationCondition(preview?.querySelectorAll("img").length === 2, "The collapsed card did not honor the preview count.");
-
-        await combat.rollNPC({ messageMode: "gm" });
-        await waitForMutations(combat);
-        // Put the large squad first so the turn walk starts inside it.
-        await GroupManager.setGroupInitiative(combat, largeId, 30);
-        await GroupManager.setGroupInitiative(combat, smallId, 20);
-        await loner.update({ initiative: 1 });
-        await combat.startCombat();
-        await settle();
-        assertAutomationCondition(large.some((member) => member.id === combat.combatant.id), "The fixture encounter did not start in the large squad.", { current: combat.combatant?.id });
-        const firstWindow = shown(large);
-        assertAutomationCondition(firstWindow.length === 3 && firstWindow.includes(combat.combatant.id), "The active squad did not expand to its limit around the current member.", { firstWindow });
-        assertAutomationCondition(!shown(small).length, "A squad that is not active stayed expanded.");
-        const activeCard = list.querySelector(`.sci-carousel-squad[data-group-key="${largeId}"]:not(.flip-ghost)`);
-        assertAutomationCondition(activeCard.classList.contains("sci-active") && getComputedStyle(activeCard).display !== "none", "The active squad's card did not stay beside its members.");
-        const smallCard = list.querySelector(`.sci-carousel-squad[data-group-key="${smallId}"]:not(.flip-ghost)`);
-        assertAutomationCondition(smallCard.classList.contains("sci-next") && !activeCard.classList.contains("sci-next"), "The squad after the active one is not marked as up next.", { small: smallCard.className, active: activeCard.className });
-        const nudges = list.querySelectorAll(`.sci-carousel-nudge[data-group-key="${largeId}"]:not(.flip-ghost)`);
-        assertAutomationCondition(nudges.length === 2, "An overflowing squad has no scroll controls.", { nudges: nudges.length });
-
-        const fadedAtEdge = () => [...list.querySelectorAll(".combatant-portrait.sci-fade-start:not(.flip-ghost), .combatant-portrait.sci-fade-end:not(.flip-ghost)")];
-        // The squad starts on its first member, so only the far side has hidden members.
-        const edges = fadedAtEdge();
-        assertAutomationCondition(edges.length === 1 && edges[0].classList.contains("sci-fade-end"), "The hidden side of the list did not fade.", { edges: edges.map((element) => element.className), shown: shown(large), current: combat.combatant.id });
-        assertAutomationCondition(!portrait(combat.combatant).className.includes("sci-fade"), "The current member faded.");
-        assertAutomationCondition(!edges[0].matches(":hover") && (getComputedStyle(edges[0]).maskImage ?? "none") !== "none", "The edge member has no fade mask.", { mask: getComputedStyle(edges[0]).maskImage });
-        await setFixtureSetting(MODULE_ID, "carouselFadeEdges", false);
-        await settle();
-        assertAutomationCondition(!fadedAtEdge().length, "Edges faded with the setting off.");
-        await setFixtureSetting(MODULE_ID, "carouselFadeEdges", true);
-        await settle();
-
-        const ordered = [...list.children].filter((element) => getComputedStyle(element).display !== "none" && !element.classList.contains("separator") && !element.classList.contains("flip-ghost"))
-          .sort((a, b) => parseInt(a.style.order) - parseInt(b.style.order));
-        const cardIndex = ordered.indexOf(activeCard);
-        const after = ordered.slice(cardIndex + 1, cardIndex + 6);
-        assertAutomationCondition(after[0]?.classList.contains("sci-carousel-nudge") && after[4]?.classList.contains("sci-carousel-nudge"), "The expanded members do not sit between the scroll controls after the card.", { after: after.map((element) => element.className) });
-
-        portrait(combat.combatants.get(firstWindow[0])).dispatchEvent(new WheelEvent("wheel", { deltaY: 100, bubbles: true, cancelable: true }));
-        await settle();
-        const scrolled = shown(large);
-        assertAutomationCondition(scrolled.length === 3 && scrolled.join() !== firstWindow.join(), "The scroll wheel did not move through the squad.", { firstWindow, scrolled });
-        const before = scrolled.join();
-        const combatTurn = combat.turn;
-        assertAutomationCondition(combat.turn === combatTurn && before === shown(large).join(), "Scrolling changed the combat.");
-
-        await setFixtureSetting(MODULE_ID, "carouselExpandDirection", "cycle");
-        await settle();
-        const cycleCard = list.querySelector(`.sci-carousel-squad[data-group-key="${largeId}"]:not(.flip-ghost)`);
-        const cycleStart = shown(large);
-        assertAutomationCondition(cycleStart.length === 1, "One at a time did not show exactly one member.", { shown: cycleStart });
-        assertAutomationCondition(combat.combatant?.getFlag(MODULE_ID, "groupId") !== largeId || cycleStart[0] === combat.combatant.id, "Changing the layout left the current member out of view.", { shown: cycleStart, current: combat.combatant?.id });
-        assertAutomationCondition(!list.querySelector(`.sci-carousel-nudge[data-group-key="${largeId}"]:not(.flip-ghost)`), "One at a time kept the bar's scroll controls.");
-        assertAutomationCondition(!fadedAtEdge().length, "One at a time faded its only member.");
-        const cyclePosition = () => cycleCard.querySelector(".sci-carousel-cycle-position")?.textContent;
-        const positionBefore = cyclePosition();
-        assertAutomationCondition(/^\d+\/5$/.test(positionBefore ?? ""), "The card does not show where the squad is in its cycle.", { position: positionBefore });
-        portrait(combat.combatants.get(cycleStart[0])).dispatchEvent(new WheelEvent("wheel", { deltaY: positionBefore === "5/5" ? -100 : 100, bubbles: true, cancelable: true }));
-        await settle();
-        const cycleWheel = shown(large);
-        assertAutomationCondition(cycleWheel.length === 1 && cycleWheel[0] !== cycleStart[0] && cyclePosition() !== positionBefore, "The wheel did not cycle the squad.", { cycleStart, cycleWheel, position: cyclePosition() });
-        const cycleControl = cycleCard.querySelector(`[data-sci-carousel-step="${cyclePosition() === "5/5" ? -1 : 1}"]`);
-        cycleControl.click();
-        await settle();
-        assertAutomationCondition(shown(large)[0] !== cycleWheel[0], "The card's arrow did not cycle the squad.", { before: cycleWheel, after: shown(large) });
-        await setFixtureSetting(MODULE_ID, "carouselExpandDirection", "along");
-        await settle();
-
-        let stackDetails = { skipped: "the carousel is vertical in this world" };
-        if (!dock.isVertical) {
-          // Fitted before the stack opens, because a stack chooses its side from where its card is on screen.
-          await waitForShownDock(dock);
-          const dockRect = fitFloatingDock(dock);
-          fitted = dockRect !== null;
-          await setFixtureSetting(MODULE_ID, "carouselExpandDirection", "away");
-          await settle();
-          // Carousel's animations stall in a background tab. Its intro clears an inline transform when it
-          // finishes, so end them and let that run before measuring final positions.
-          const introRunning = list.querySelector(".sci-carousel-squad:not(.flip-ghost)")?.style.transform;
-          finishAnimations(list);
-          await settle();
-          const stillMoving = await waitForStillDock(list);
-          const barRect = list.getBoundingClientRect();
-          const cardRect = activeCard.getBoundingClientRect();
-          const stackIds = shown(large);
-          const stack = stackIds.map((id) => portrait(combat.combatants.get(id)));
-          // Sorted by screen position, because members are listed in document order here.
-          const rects = stack.map((element) => element.getBoundingClientRect()).sort((a, b) => a.top - b.top);
-          const below = rects[0].top >= cardRect.bottom - 1;
-          const layoutDetails = {
-            visibility: document.visibilityState,
-            introRunning,
-            window: [window.innerWidth, window.innerHeight],
-            bar: barRect,
-            scroll: [list.scrollLeft, list.scrollTop, list.scrollWidth, list.scrollHeight, list.clientWidth, list.clientHeight],
-            overflow: getComputedStyle(list).overflow,
-            card: cardRect,
-            rects,
-            positions: stack.map((element) => { const style = getComputedStyle(element); return [style.position, style.left, style.top, element.style.left, element.style.top, element.className]; }),
-            host: (() => { const host = dock.element.closest("#combat-dock") ?? dock.element; const style = getComputedStyle(host); return { id: host.id, contain: style.contain, transform: style.transform, rect: host.getBoundingClientRect() }; })(),
-            stylesheet: [...document.styleSheets].some((sheet) => sheet.href?.includes("carousel.css")),
-            // Whether the card still carries a transform, whether the measured elements are still the live dock's, and
-            // what was still animating when the wait for a still dock gave up.
-            cardTransform: [activeCard.style.transform, getComputedStyle(activeCard).transform],
-            live: { list: list.isConnected, card: activeCard.isConnected, dock: ui.combatDock === dock },
-            stillMoving,
-            dock: dockRect,
-          };
-          const above = rects.at(-1).bottom <= cardRect.top + 1;
-          assertAutomationCondition(stack.length >= 1, "The active squad opened no stack.", { stackIds });
-          assertAutomationCondition(combat.combatant?.getFlag(MODULE_ID, "groupId") !== largeId || stackIds.includes(combat.combatant.id), "Changing the layout left the current member out of the stack.", { stackIds, current: combat.combatant?.id });
-          assertAutomationCondition(below || above, "The stack overlaps its card instead of opening away from it.", layoutDetails);
-          assertAutomationCondition(rects.every((rect) => Math.abs(rect.left + rect.width / 2 - (cardRect.left + cardRect.width / 2)) < 2), "The stack is not centered on its card.", layoutDetails);
-          assertAutomationCondition(rects.every((rect, index) => !index || rect.top >= rects[index - 1].bottom), "The stacked members overlap.", layoutDetails);
-          assertAutomationCondition(rects.every((rect) => rect.bottom > barRect.bottom || rect.top < barRect.top), "A stacked member stayed inside the bar.", layoutDetails);
-          assertAutomationCondition(stack.every((element) => getComputedStyle(element).position === "fixed"), "A stacked member is not positioned out of the bar.", layoutDetails);
-          assertAutomationCondition(cardRect.top >= barRect.top - 1 && cardRect.bottom <= barRect.bottom + 1, "The expanding squad's card slid out of the bar.", layoutDetails);
-          const lastRect = rects.at(-1);
-          const atPoint = document.elementFromPoint(lastRect.left + lastRect.width / 2, lastRect.top + lastRect.height / 2);
-          assertAutomationCondition(stack.includes(atPoint?.closest(".combatant-portrait")), "A stacked member is clipped or covered.", { ...layoutDetails, atPoint: atPoint?.className ?? null });
-          const stackNudges = [...list.querySelectorAll(`.sci-carousel-nudge[data-group-key="${largeId}"]:not(.flip-ghost)`)];
-          assertAutomationCondition(stack.length === 3 ? stackNudges.length === 2 && stackNudges.every((nudge) => nudge.classList.contains("sci-carousel-nudge-vertical")) : true, "The stack's scroll controls are not vertical.");
-          if (stack.length < 5) {
-            // The window may sit at either end of the squad, so try the other way if the first has nowhere to go.
-            for (const deltaY of [100, -100]) {
-              if (shown(large).join() !== stackIds.join()) break;
-              stack[0].dispatchEvent(new WheelEvent("wheel", { deltaY, bubbles: true, cancelable: true }));
-              await settle();
-            }
-            assertAutomationCondition(shown(large).join() !== stackIds.join(), "The scroll wheel did not move through the stack.", { stackIds, after: shown(large) });
-          }
-          stackDetails = { direction: below ? "down" : "up", members: stack.length, introRunning: introRunning || null };
-
-          // Current member first: the current member leads and whoever just acted moves to the far end.
-          await setFixtureSetting(MODULE_ID, "carouselMemberOrder", "current");
-          await setFixtureSetting(MODULE_ID, "carouselMembersShown", 5);
-          await settle();
-          const displayOrder = () => {
-            finishAnimations(list);
-            const rectOf = (id) => portrait(combat.combatants.get(id)).getBoundingClientRect();
-            const ids = shown(large).sort((a, b) => rectOf(a).top - rectOf(b).top);
-            return below ? ids : ids.reverse();
-          };
-          const actedBefore = combat.combatant.id;
-          const firstOrder = displayOrder();
-          assertAutomationCondition(firstOrder[0] === actedBefore, "The current member does not lead the stack.", { firstOrder, current: actedBefore });
-          await combat.nextTurn();
-          await settle();
-          const secondOrder = displayOrder();
-          assertAutomationCondition(secondOrder[0] === combat.combatant.id && secondOrder[0] !== actedBefore, "The next member did not move to the front.", { secondOrder, current: combat.combatant.id });
-          if (secondOrder.length === large.length) assertAutomationCondition(secondOrder.at(-1) === actedBefore, "The member who acted did not move to the far end.", { secondOrder, actedBefore });
-          stackDetails.currentFirst = { firstOrder: firstOrder.length, moved: secondOrder.at(-1) === actedBefore };
-          await setFixtureSetting(MODULE_ID, "carouselMemberOrder", "turn");
-          await setFixtureSetting(MODULE_ID, "carouselMembersShown", 3);
-          await setFixtureSetting(MODULE_ID, "carouselExpandDirection", "along");
-          await settle();
-          assertAutomationCondition(shown(large).every((id) => getComputedStyle(portrait(combat.combatants.get(id))).position !== "fixed"), "Members stayed stacked after returning to the bar.");
-        }
-
-        let turnsWalked = 0;
-        while (combat.combatant?.getFlag(MODULE_ID, "groupId") === largeId && turnsWalked < 8) {
-          await combat.nextTurn();
-          await settle();
-          assertAutomationCondition(combat.combatant.getFlag(MODULE_ID, "groupId") !== largeId || shown(large).includes(combat.combatant.id), "The expanded list did not follow the current member.", { current: combat.combatant.id, shown: shown(large) });
-          turnsWalked += 1;
-        }
-        assertAutomationCondition(!shown(large).length && shown(small).length === 2, "Squads did not swap when the turn moved on.", { large: shown(large), small: shown(small) });
-        assertAutomationCondition(!list.querySelector(`.sci-carousel-nudge[data-group-key="${largeId}"]:not(.flip-ghost)`), "A collapsed squad kept its scroll controls.");
-
-        // Clicks are personal and last until the turn moves to another squad; pins are shared and stay.
-        const cardOf = (groupId) => list.querySelector(`.sci-carousel-squad[data-group-key="${groupId}"]:not(.flip-ghost)`);
-        cardOf(largeId).click();
-        await settle();
-        assertAutomationCondition(shown(large).length === 3, "Clicking a collapsed card did not open it.", { shown: shown(large) });
-        cardOf(largeId).click();
-        await settle();
-        assertAutomationCondition(!shown(large).length, "Clicking an open card did not collapse it.");
-        cardOf(smallId).click();
-        await settle();
-        assertAutomationCondition(!shown(small).length, "Clicking the active squad's card did not collapse it.");
-        cardOf(smallId).click();
-        await settle();
-        assertAutomationCondition(shown(small).length === 2, "Clicking the active squad's card did not reopen it.");
-
-        cardOf(largeId).querySelector("[data-sci-carousel-pin]").click();
-        await waitForCondition(() => combat.getFlag(MODULE_ID, `groups.${largeId}.pinned`) === true);
-        await settle();
-        assertAutomationCondition(combat.getFlag(MODULE_ID, `groups.${largeId}.pinned`) === true && shown(large).length === 3, "The card's pin did not pin and open the squad.", { shown: shown(large) });
-        assertAutomationCondition(cardOf(largeId).querySelector(".sci-carousel-pin.pinned"), "The card does not show that it is pinned.");
-        cardOf(largeId).querySelector("[data-sci-carousel-pin]").click();
-        await waitForCondition(() => combat.getFlag(MODULE_ID, `groups.${largeId}.pinned`) === false);
-        await settle();
-        assertAutomationCondition(!shown(large).length, "Unpinning did not let the squad collapse.");
-
-        cardOf(largeId).click();
-        await settle();
-        assertAutomationCondition(shown(large).length === 3, "Clicking a collapsed card did not open it a second time.");
-        await combat.nextTurn();
-        await settle();
-        assertAutomationCondition(shown(large).length === 3, "A click did not last while the turn stayed in the same squad.");
-        await combat.nextTurn();
-        await settle();
-        assertAutomationCondition(combat.combatant.id === loner.id && !shown(large).length, "A click outlived the turn moving to another squad.", { current: combat.combatant.id, shown: shown(large) });
-
-        await setFixtureSetting(MODULE_ID, "carouselCollapse", "hostile");
-        await large[0].token.update({ disposition: CONST.TOKEN_DISPOSITIONS.FRIENDLY });
-        for (const member of large.slice(1)) await member.token.update({ disposition: CONST.TOKEN_DISPOSITIONS.FRIENDLY });
-        await settle();
-        assertAutomationCondition(shown(large).length === 3, "A friendly squad did not stay expanded with that setting.", { shown: shown(large) });
-        await setFixtureSetting(MODULE_ID, "carouselCollapse", "all");
-        await settle();
-        assertAutomationCondition(!shown(large).length, "A friendly squad did not collapse by default.");
-
-        // The ungrouped member is acting, and turn order wraps back around to the large squad.
-        assertAutomationCondition(cardOf(largeId).classList.contains("sci-next") && !cardOf(smallId).classList.contains("sci-next"), "The up-next highlight did not wrap around the round.", { large: cardOf(largeId).className, small: cardOf(smallId).className });
-        await setFixtureSetting(MODULE_ID, "carouselShowNext", false);
-        await settle();
-        assertAutomationCondition(!list.querySelector(".sci-carousel-squad.sci-next:not(.flip-ghost)"), "The up-next highlight ignored its setting.");
-
-        const hpOf = (member) => member.actor.system.attributes.hp;
-        const healthBar = (groupId) => cardOf(groupId).querySelector(".sci-carousel-squad-health");
-        const startingHp = new Map([...large, ...small].map((member) => [member.id, hpOf(member).value]));
-        assertAutomationCondition(healthBar(largeId)?.querySelector("span").style.width === "100%", "A healthy squad's bar is not full.", { width: healthBar(largeId)?.querySelector("span").style.width });
-        await large[0].actor.update({ "system.attributes.hp.value": 0 });
-        await waitForMutations(combat);
-        await settle();
-        const totalMax = large.reduce((sum, member) => sum + (hpOf(member).effectiveMax ?? hpOf(member).max), 0);
-        const totalValue = large.reduce((sum, member) => sum + hpOf(member).value, 0);
-        const expectedWidth = `${Math.round(totalValue / totalMax * 100)}%`;
-        assertAutomationCondition(healthBar(largeId)?.querySelector("span").style.width === expectedWidth, "An unlinked member's damage did not update the squad's bar.", { width: healthBar(largeId)?.querySelector("span").style.width, expectedWidth });
-        await setFixtureSetting(MODULE_ID, "carouselShowHealth", false);
-        await settle();
-        assertAutomationCondition(!healthBar(largeId), "The health bar ignored its setting.");
-        await setFixtureSetting(MODULE_ID, "carouselShowHealth", true);
-
-        assertAutomationCondition(!cardOf(largeId).classList.contains("sci-defeated"), "A partly down squad was marked defeated.");
-        for (const member of small) await member.actor.update({ "system.attributes.hp.value": 0 });
-        await waitForMutations(combat);
-        await settle();
-        assertAutomationCondition(cardOf(smallId).classList.contains("sci-defeated") && getComputedStyle(cardOf(smallId)).filter !== "none", "A squad with every member down did not dim.", { card: cardOf(smallId).className });
-        await setFixtureSetting(MODULE_ID, "carouselDimDefeated", false);
-        const undimmed = () => {
-          const card = cardOf(smallId);
-          return !!card && !card.classList.contains("sci-defeated") && getComputedStyle(card).filter === "none";
-        };
-        await waitForCondition(undimmed);
-        assertAutomationCondition(undimmed(), "Dimming ignored its setting.", {
-          stored: game.settings.get(MODULE_ID, "carouselDimDefeated"), classes: cardOf(smallId)?.className,
-        });
-        for (const member of [...large, ...small]) await member.actor.update({ "system.attributes.hp.value": startingHp.get(member.id) });
-        await waitForMutations(combat);
-
-        await setFixtureSetting(MODULE_ID, "carouselSquadCards", false);
-        await settle();
-        assertAutomationCondition(!cards().length && !list.querySelector(".sci-carousel-nudge:not(.flip-ghost), .sci-carousel-member:not(.flip-ghost), .sci-carousel-collapsed:not(.flip-ghost)") && shown(large).length === 5, "Turning squad cards off left the layout behind.", { cards: cards(), shown: shown(large), leftovers: [...list.querySelectorAll(".sci-carousel-nudge:not(.flip-ghost), .sci-carousel-member:not(.flip-ghost), .sci-carousel-collapsed:not(.flip-ghost)")].map((element) => element.className), portraits: large.map((member) => portrait(member)?.className ?? "missing") });
-        return { firstWindow, scrolled, turnsWalked, cards: 2, stack: stackDetails };
-      } finally {
-        await setFixtureSetting(MODULE_ID, "carouselSquadCards", false);
-        await combat.delete();
-        await scene.deleteEmbeddedDocuments("Token", tokens.map((token) => token.id));
-        await state.combat.activate();
-        if (fitted) {
-          await settleFixture(state.combat, 500);
-          await restoreDockPosition(savedPosition);
-        }
-      }
-    });
-
-    await runAutomationStep(steps, "carousel cards for other clients, right-click and hover", async () => {
-      if (game.modules.get(MODULE_ID)?.__carouselSquadsRegistered !== true) return { skipped: true, reason: "Carousel Combat Tracker is not active" };
+    await runAutomationStep(steps, "sidebar pins and squad visibility reach the right clients", async () => {
       const [alpha, bravo, charlie] = state.actors;
       const tokens = await createFixtureTokens(scene, [alpha, alpha, bravo, bravo, charlie], marker);
       const combat = await createFixtureCombat(scene, tokens, marker);
       try {
-        await setFixtureSetting(MODULE_ID, "carouselExpandDirection", "along");
-        await setFixtureSetting(MODULE_ID, "carouselCollapse", "all");
-        await setFixtureSetting(MODULE_ID, "carouselShowHealth", true);
-        await setFixtureSetting(MODULE_ID, "carouselShowNext", true);
-        await setFixtureSetting(MODULE_ID, "carouselSquadCards", true);
         await combat.activate();
-        await waitForCondition(() => ui.combatDock?.combat === combat && ui.combatDock.element?.querySelector("#combatants .combatant-portrait"), 5000);
-        const members = tokens.map((token) => combat.combatants.find((combatant) => combatant.tokenId === token.id));
-        const createSquad = async (label, squad, data = {}) => {
-          const groupId = await GroupManager.createGroup(combat, { name: fixtureName(runId, label), img: "icons/svg/combat.svg", color: "#33aaff", pinned: false, hidden: false, ...data }, []);
+        const members = tokens.map(token => combat.combatants.find(member => member.tokenId === token.id));
+        const createSquad = async (label, squad) => {
+          const groupId = await GroupManager.createGroup(combat, {
+            name: fixtureName(runId, label), img: "icons/svg/combat.svg", color: "#33aaff", pinned: false, hidden: false,
+          }, []);
           await markFixtureGroup(combat, groupId, marker);
-          await GroupManager.addCombatantsToGroup(combat, groupId, squad.map((member) => member.id));
+          await GroupManager.addCombatantsToGroup(combat, groupId, squad.map(member => member.id));
           return groupId;
         };
         const openId = await createSquad("Open", members.slice(0, 2));
         const hiddenId = await createSquad("Hidden", members.slice(2, 4));
         await GroupManager.toggleGroupVisibility(combat, hiddenId);
-        await GroupManager.setGroupInitiative(combat, openId, 30);
-        await GroupManager.setGroupInitiative(combat, hiddenId, 20);
-        await members[4].update({ initiative: 10 });
-        await combat.startCombat();
-        await settleFixture(combat, 600);
-
-        // Starting the combat can replace the dock list after the first tracker render.
-        const cardOf = (groupId) => ui.combatDock?.element?.querySelector(`#combatants .sci-carousel-squad[data-group-key="${groupId}"]:not(.flip-ghost)`);
-        await waitForCondition(() => cardOf(openId) && cardOf(hiddenId), 5000);
-        assertAutomationCondition(cardOf(openId) && cardOf(hiddenId), "The GM does not see both squad cards.");
-        assertAutomationCondition(cardOf(hiddenId).classList.contains("sci-next") && cardOf(hiddenId).classList.contains("sci-hidden"), "The GM should see the hidden squad muted and up next.");
-
-        // Right-click: the card's own menu, for those who manage squads.
-        const rect = cardOf(openId).getBoundingClientRect();
-        cardOf(openId).dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: rect.left + 5, clientY: rect.top + 5 }));
-        await waitForCondition(() => document.querySelector("#context-menu li"), 1000);
-        const menuItems = [...document.querySelectorAll("#context-menu li")];
-        const menuLabels = menuItems.map((item) => item.textContent.trim());
-        const selectLabel = game.i18n.localize("SCI.Card.Select");
-        assertAutomationCondition(menuLabels.includes(selectLabel) && menuLabels.includes(game.i18n.localize("SCI.Carousel.ToggleVisibility")), "The card's right-click menu is missing its entries.", { menuLabels });
-        menuItems.find((item) => item.textContent.trim() === selectLabel).click();
-        await waitForCondition(() => canvas.tokens.controlled.length >= 2, 1000);
-        const selected = canvas.tokens.controlled.map((token) => token.id);
-        assertAutomationCondition(tokens.slice(0, 2).every((token) => selected.includes(token.id)), "The menu's Select did not select the squad's tokens.", { selected });
-        canvas.tokens.releaseAll();
-
-        // Hover highlights follow the same rule as the tracker.
-        await setFixtureSetting(MODULE_ID, "groupTokenHighlight", "gm");
-        cardOf(openId).dispatchEvent(new MouseEvent("mouseenter"));
-        const lit = tokens.slice(0, 2).map((token) => !!token.object?._sciGroupHighlight);
-        cardOf(openId).dispatchEvent(new MouseEvent("mouseleave"));
-        assertAutomationCondition(lit.every(Boolean) && !tokens[0].object?._sciGroupHighlight, "Hovering a card did not highlight and then clear its tokens.", { lit });
-
-        // What the other clients actually drew.
-        const collect = context.collectClientDiagnostics;
-        const viewOf = (result, test) => (result?.clientSnapshots ?? []).find((snapshot) => test(snapshot.user))?.localUi?.carouselCards;
-        const clients = await collect({ includeDom: true, expectedNonGMClients: 1, expectedGMClients: 2 });
-        state.earlierComparisons.push(comparisonSummary("before pin", clients, true));
-        const player = viewOf(clients, (user) => !user.isGM);
-        const assistant = viewOf(clients, (user) => user.isGM);
-        const coverage = { player: player ? "checked" : "no player client connected", assistant: assistant ? "checked" : "no Assistant client connected" };
-        if (player) {
-          assertAutomationCondition(player.length === 1 && player[0].groupId === openId, "A player can see a hidden squad's card.", { player, hiddenId });
-          assertAutomationCondition(!player[0].hasHealth, "A player can see a squad's health.", { player });
-          assertAutomationCondition(!player[0].canPin, "A player was offered the pin.", { player });
-          assertAutomationCondition(!player[0].upNext, "A player's up-next glow gave away a hidden squad's turn.", { player });
+        for (const pinned of [false, true]) {
+          if (pinned) await GroupManager.editGroup(combat, hiddenId, { pinned });
+          await settleFixture(combat, 600);
+          const result = await context.collectClientDiagnostics?.({ includeDom: true, expectedNonGMClients: 1, expectedGMClients: 2 });
+          state.earlierComparisons.push(comparisonSummary(pinned ? "after pin" : "before pin", result, true));
+          for (const snapshot of result?.clientSnapshots ?? []) {
+            const cards = snapshot.localUi?.trackerCards;
+            if (!Array.isArray(cards)) continue; // Missing evidence is tracked by comparisonSummary.
+            const visible = cards.find(card => card.groupId === openId);
+            const hidden = cards.find(card => card.groupId === hiddenId);
+            if (snapshot.user.isGM) {
+              assertAutomationCondition(cards.length === 2 && visible?.canPin && hidden?.canPin && hidden.pinned === pinned,
+                "A manager's sidebar is missing a squad or its pin state.");
+            } else {
+              assertAutomationCondition(cards.length === 1 && visible && !visible.canPin && !hidden,
+                "The player sidebar did not respect squad visibility or management permissions.");
+            }
+          }
         }
-        if (assistant) {
-          const openCard = assistant.find((card) => card.groupId === openId);
-          assertAutomationCondition(assistant.length === 2 && openCard?.hasHealth && openCard?.canPin, "An Assistant does not get the manager's card.", { assistant });
-        }
-
-        // A pin set here reaches the other clients, while a click stays on this one.
-        await GroupManager.editGroup(combat, hiddenId, { pinned: true });
-        await settleFixture(combat, 600);
-        cardOf(openId).click();
-        await settleFixture(combat);
-        const afterPin = await collect({ includeDom: true, expectedNonGMClients: 1, expectedGMClients: 2 });
-        state.earlierComparisons.push(comparisonSummary("after pin", afterPin, true));
-        const assistantAfter = viewOf(afterPin, (user) => user.isGM);
-        const playerAfter = viewOf(afterPin, (user) => !user.isGM);
-        if (assistantAfter) {
-          assertAutomationCondition(assistantAfter.find((card) => card.groupId === hiddenId)?.pinned === true && assistantAfter.find((card) => card.groupId === hiddenId)?.expanded === true, "A pin did not reach another client.", { assistantAfter });
-          assertAutomationCondition(assistantAfter.find((card) => card.groupId === openId)?.expanded === true, "A click on this client collapsed a squad on another client.", { assistantAfter });
-        }
-        if (playerAfter) assertAutomationCondition(playerAfter[0]?.expanded === true, "A click on this client collapsed a squad for a player.", { playerAfter });
-        assertAutomationCondition(!cardOf(openId).classList.contains("sci-expanded"), "The click did not collapse the squad on this client.");
-        return { menuLabels, selected: selected.length, coverage };
+        return { checked: ["before pin", "after pin"] };
       } finally {
-        canvas.tokens.releaseAll();
-        await setFixtureSetting(MODULE_ID, "carouselSquadCards", false);
         await combat.delete();
-        await scene.deleteEmbeddedDocuments("Token", tokens.map((token) => token.id));
+        await scene.deleteEmbeddedDocuments("Token", tokens.map(token => token.id));
         await state.combat.activate();
       }
-    });
-
-    await runAutomationStep(steps, "carousel squad cards in the other layouts", async () => {
-      if (game.modules.get(MODULE_ID)?.__carouselSquadsRegistered !== true) return { skipped: true, reason: "Carousel Combat Tracker is not active" };
-      const carouselId = "combat-tracker-dock";
-      const previous = { direction: game.settings.get(carouselId, "direction"), carouselStyle: game.settings.get(carouselId, "carouselStyle") };
-      const savedPosition = savedDockPosition();
-      const [alpha, bravo, charlie] = state.actors;
-      const tokens = await createFixtureTokens(scene, [alpha, alpha, alpha, alpha, bravo, charlie], marker);
-      const combat = await createFixtureCombat(scene, tokens, marker);
-      const results = [];
-      try {
-        await setFixtureSetting(MODULE_ID, "carouselExpandDirection", "along");
-        await setFixtureSetting(MODULE_ID, "carouselCollapse", "all");
-        await setFixtureSetting(MODULE_ID, "carouselMembersShown", 3);
-        await setFixtureSetting(MODULE_ID, "carouselSquadCards", true);
-        await combat.activate();
-        const members = tokens.map((token) => combat.combatants.find((combatant) => combatant.tokenId === token.id));
-        const groupId = await GroupManager.createGroup(combat, { name: fixtureName(runId, "Layouts"), img: "icons/svg/combat.svg", color: "#33aaff", pinned: false, hidden: false }, []);
-        await markFixtureGroup(combat, groupId, marker);
-        await GroupManager.addCombatantsToGroup(combat, groupId, members.slice(0, 4).map((member) => member.id));
-        await GroupManager.setGroupInitiative(combat, groupId, 30);
-        await members[4].update({ initiative: 10 });
-        await members[5].update({ initiative: 5 });
-        await combat.startCombat();
-
-        const layouts = [
-          { label: "floating row", direction: "rowFloat", carouselStyle: previous.carouselStyle },
-          { label: "vertical", direction: "columnFloat", carouselStyle: previous.carouselStyle },
-          { label: "docked, left aligned", direction: "rowDocked", carouselStyle: 1 },
-          { label: "docked, basic", direction: "rowDocked", carouselStyle: 2 },
-        ];
-        for (const layout of layouts) {
-          await setFixtureSetting(carouselId, "carouselStyle", layout.carouselStyle);
-          await setFixtureSetting(carouselId, "direction", layout.direction);
-          await setFixtureSetting(MODULE_ID, "carouselExpandDirection", "along");
-          await settleFixture(combat);
-          // Changing direction closes the carousel and builds a new one, so wait for the result rather than a time.
-          const currentList = () => (ui.combatDock?.combat === combat ? ui.combatDock.element?.querySelector("#combatants") : null);
-          const portraitIn = (root, member) => root?.querySelector(`.combatant-portrait[data-combatant-id="${member.id}"]`);
-          const shownIn = (root, group) => group.filter((member) => { const element = portraitIn(root, member); return element && getComputedStyle(element).display !== "none"; });
-          const cardIn = (root) => root?.querySelector(`.sci-carousel-squad[data-group-key="${groupId}"]:not(.flip-ghost)`);
-          // Carousel rebuilds the dock first and switches the list to the new direction afterwards.
-          const flow = layout.direction === "columnFloat" ? "column" : "row";
-          await waitForCondition(() => { const root = currentList(); return cardIn(root)?.classList.contains("sci-expanded") && shownIn(root, members.slice(0, 4)).length === 3 && getComputedStyle(root).flexDirection === flow; }, 5000);
-          const dockShown = await waitForShownDock(ui.combatDock);
-          const dockRect = fitFloatingDock(ui.combatDock);
-          finishAnimations(document.body);
-          const list = currentList();
-          assertAutomationCondition(list, "The carousel did not reopen for this layout.", { layout, dockCombat: ui.combatDock?.combat?.id ?? null, combat: combat.id });
-          const portrait = (member) => portraitIn(list, member);
-          const shown = (group) => shownIn(list, group);
-          const card = cardIn(list);
-          assertAutomationCondition(card?.classList.contains("sci-expanded") && shown(members.slice(0, 4)).length === 3, "The active squad did not expand in this layout.", { layout, card: card?.className ?? null, shown: shown(members.slice(0, 4)).length, portraits: members.slice(0, 4).map((member) => portrait(member)?.className ?? "missing"), failed: !!list.querySelector(".sci-carousel-squad") });
-          assertAutomationCondition(shown(members.slice(4)).length === 2, "An ungrouped portrait was hidden in this layout.", { layout });
-
-          await setFixtureSetting(MODULE_ID, "carouselExpandDirection", "away");
-          await settleFixture(combat);
-          finishAnimations(document.body);
-          await settleFixture(combat);
-          const stillMoving = await waitForStillDock(list);
-          const cardRect = card.getBoundingClientRect();
-          const rects = shown(members.slice(0, 4)).map((member) => portrait(member).getBoundingClientRect());
-          const clear = rects.every((rect) => rect.top >= cardRect.bottom - 1 || rect.bottom <= cardRect.top + 1 || rect.left >= cardRect.right - 1 || rect.right <= cardRect.left + 1);
-          assertAutomationCondition(rects.length >= 1 && clear, "The stack overlaps its card in this layout.", { layout, card: cardRect, rects, stillMoving });
-          const viewport = [window.innerWidth, window.innerHeight];
-          // A stack sits beside its card, so it can only be judged on screen when the card is.
-          assertAutomationCondition(rectOnScreen(cardRect, viewport), "Carousel's window left the squad card off the screen in this layout.", { layout, card: cardRect, dock: dockRect, dockShown, window: viewport });
-          assertAutomationCondition(rects.every((rect) => rectOnScreen(rect, viewport)), "The stack ran off the screen in this layout.", { layout, card: cardRect, dock: dockRect, dockShown, rects, window: viewport, stillMoving });
-          results.push({ label: layout.label, stacked: rects.length, opens: rects[0].top >= cardRect.bottom - 1 ? "down" : rects[0].bottom <= cardRect.top + 1 ? "up" : rects[0].left >= cardRect.right - 1 ? "right" : "left" });
-        }
-        return { results };
-      } finally {
-        await setFixtureSetting(MODULE_ID, "carouselExpandDirection", "along");
-        await setFixtureSetting(MODULE_ID, "carouselSquadCards", false);
-        await setFixtureSetting(carouselId, "carouselStyle", previous.carouselStyle);
-        await setFixtureSetting(carouselId, "direction", previous.direction);
-        await combat.delete();
-        await scene.deleteEmbeddedDocuments("Token", tokens.map((token) => token.id));
-        await state.combat.activate();
-        await settleFixture(state.combat, 500);
-        // After the rebuilt docks have saved their own positions, which Carousel debounces.
-        await restoreDockPosition(savedPosition);
-      }
-    });
-
-    await runAutomationStep(steps, "carousel settings window saves and greys out", async () => {
-      const menu = game.settings.menus.get(`${MODULE_ID}.carouselSettings`);
-      assertAutomationCondition(menu?.type, "The Carousel Settings menu is not registered.");
-      const dockPrototype = CONFIG.combatTrackerDock?.CombatDock?.prototype;
-      const carouselActive = !!game.modules.get("combat-tracker-dock")?.active && !!dockPrototype;
-      const openSettingsButton = async () => {
-        const sheet = new foundry.applications.settings.SettingsConfig();
-        await sheet.render({ force: true });
-        const button = sheet.element.querySelector(`button[data-action="openSubmenu"][data-key="${MODULE_ID}.carouselSettings"]`);
-        const state = { found: !!button, disabled: !!button?.disabled };
-        await sheet.close();
-        return state;
-      };
-      let saved = null;
-      if (carouselActive) {
-        const app = new menu.type();
-        await app.render({ force: true });
-        const form = app.element;
-        assertAutomationCondition(!form.querySelector("fieldset").disabled, "The settings are disabled while Carousel is available.");
-        assertAutomationCondition(form.querySelectorAll("select[name='carouselExpandDirection'] option").length === 3, "The expand direction options are missing.");
-        assertAutomationCondition(form.querySelector("button[type='submit']"), "The window has no save button.");
-        const target = game.settings.get(MODULE_ID, "carouselMembersShown") === 7 ? 8 : 7;
-        form.querySelector("input[name='carouselMembersShown']").value = target;
-        form.querySelector("select[name='carouselExpandDirection']").value = "cycle";
-        try {
-          await settings.submit(MODULE_ID, {
-            carouselMembersShown: target, carouselExpandDirection: "cycle",
-          }, () => app.submit());
-        } finally {
-          await app.close();
-        }
-        saved = { membersShown: game.settings.get(MODULE_ID, "carouselMembersShown"), direction: game.settings.get(MODULE_ID, "carouselExpandDirection") };
-        assertAutomationCondition(saved.membersShown === target && saved.direction === "cycle", "The window did not save its values.", { saved, target });
-        const enabled = await openSettingsButton();
-        assertAutomationCondition(enabled.found && !enabled.disabled, "The settings button is greyed out while Carousel is available.", enabled);
-      }
-
-      // An unsupported Carousel: take away a method the layout needs, then put it straight back.
-      const greyed = {};
-      const animateOrder = dockPrototype?.animateOrder;
-      if (dockPrototype) dockPrototype.animateOrder = undefined;
-      try {
-        const app = new menu.type();
-        await app.render({ force: true });
-        greyed.fieldsetDisabled = app.element.querySelector("fieldset").disabled;
-        greyed.notice = app.element.querySelector(".notification")?.textContent ?? null;
-        greyed.saveButton = !!app.element.querySelector("button[type='submit']");
-        await app.close();
-        greyed.button = await openSettingsButton();
-      } finally {
-        if (dockPrototype) dockPrototype.animateOrder = animateOrder;
-      }
-      assertAutomationCondition(greyed.fieldsetDisabled && greyed.notice && !greyed.saveButton && greyed.button.found && greyed.button.disabled, "The settings did not grey out when Carousel is unavailable.", greyed);
-      return { saved, greyed };
     });
 
     await runAutomationStep(steps, "placing an Encounter runs through the real dnd5e path", async () => {
@@ -1532,7 +1008,7 @@ export async function runAutomation(args = {}, context = {}) {
 export function comparisonSummary(name, result, requireCards = false) {
   const answers = result?.clientSnapshots ?? [];
   const hasRole = isGM => answers.some(s => s?.user?.isGM === isGM && !s.error
-    && (!requireCards || Array.isArray(s.localUi?.carouselCards)));
+    && (!requireCards || Array.isArray(s.localUi?.trackerCards)));
   const assistant = hasRole(true);
   const player = hasRole(false);
   const missing = result?.missingClients?.length ?? 0;
@@ -1591,81 +1067,7 @@ async function runAutomationStep(steps, name, fn) {
   }
 }
 
-/** Ends finite animations; Carousel's current portrait also runs an endless one, which cannot finish. */
-function finishAnimations(element) {
-  for (const animation of element.getAnimations({ subtree: true })) {
-    if (animation.effect?.getTiming().iterations !== Infinity) animation.finish();
-  }
-}
-
-/**
- * Waits until nothing finite animates in the dock, so positions are measured at rest. Carousel reorders with
- * animations that can start after finishAnimations ran, and a card measured while it slides is not where it rests.
- * @returns {Promise<Array>} What was still animating when the wait gave up, for the failure details; empty at rest.
- */
-export async function waitForStillDock(element, timeoutMs = 3000) {
-  const moving = () => (element.isConnected ? element.getAnimations({ subtree: true }) : [])
-    .filter((animation) => animation.playState === "running" && animation.effect?.getTiming().iterations !== Infinity);
-  await waitForCondition(() => !moving().length, timeoutMs);
-  await new Promise((resolve) => setTimeout(resolve, 50));
-  return moving().map((animation) => ({
-    id: animation.id || null,
-    target: String(animation.effect?.target?.className ?? ""),
-    currentTime: Math.round(Number(animation.currentTime) || 0),
-    delay: animation.effect?.getTiming().delay ?? 0,
-  }));
-}
-
-/** Whether a rectangle lies inside the window, with a pixel of rounding either way. */
-export function rectOnScreen(rect, [width, height]) {
-  return rect.left >= -1 && rect.top >= -1 && rect.right <= width + 1 && rect.bottom <= height + 1;
-}
-
-/**
- * Waits until Carousel shows a dock it has just built. Carousel builds the dock with the class `hidden` and removes it
- * from a timer once its intro starts, so a dock measured before that is 0x0 and fitting it moves nothing: on 14.370 a
- * vertical dock was then revealed at the old saved position, running off a 1115-high window.
- * @returns {Promise<boolean>} Whether the dock is shown with a size.
- */
-export async function waitForShownDock(dock, timeoutMs = 3000) {
-  const shown = () => {
-    const element = dock?.element;
-    if (!element?.isConnected || element.classList?.contains("hidden")) return false;
-    const { width, height } = element.getBoundingClientRect();
-    return width > 0 && height > 0;
-  };
-  await waitForCondition(shown, timeoutMs);
-  return shown();
-}
-
-/**
- * Moves a floating Carousel dock back inside the window. Carousel rebuilds the dock for a new direction before it
- * switches the list to that direction, so the window is fitted to the old shape: a row saved near the bottom of the
- * screen becomes a column running past it, with every card in it off screen. A player would drag it back; a stack is
- * only judged on screen when its card is. A docked bar has no window and is left alone.
- * @returns {{left: number, top: number, width: number, height: number}|null} The window afterwards, or null when nothing moved.
- */
-export function fitFloatingDock(dock) {
-  if (!dock?.element?.isConnected || dock.isDocked || typeof dock.setPosition !== "function") return null;
-  // Foundry clamps an application to the window against its current size when it is positioned again.
-  dock.setPosition({});
-  const { left, top, width, height } = dock.element.getBoundingClientRect();
-  return { left, top, width, height };
-}
-
-const CAROUSEL_POSITION_KEY = "combat-dock-position";
-
-/** This client's saved floating dock position, which Carousel rewrites whenever the dock moves. */
-function savedDockPosition() {
-  if (!game.settings.settings.has(`combat-tracker-dock.${CAROUSEL_POSITION_KEY}`)) return null;
-  return foundry.utils.deepClone(game.settings.get("combat-tracker-dock", CAROUSEL_POSITION_KEY));
-}
-
-async function restoreDockPosition(saved) {
-  if (saved) await game.settings.set("combat-tracker-dock", CAROUSEL_POSITION_KEY, saved);
-}
-
-/** Lets queued work finish and debounced carousel layout run. */
+/** Allow queued document work and the tracker draw to settle before assertions. */
 async function settleFixture(combat, delayMs = 150) {
   await waitForMutations(combat);
   await new Promise((resolve) => setTimeout(resolve, delayMs));
@@ -1849,12 +1251,10 @@ export function fixtureSettings(settings) {
 }
 
 function captureFixtureView() {
-  const dockKey = "combat-tracker-dock." + CAROUSEL_POSITION_KEY;
   return {
     scene: canvas.scene, level: canvas.level?.id, user: game.user.id,
     selected: canvas.tokens.controlled.map(t => t.id).sort(), targets: [...game.user.targets].map(t => t.id).sort(),
     x: canvas.stage.pivot.x, y: canvas.stage.pivot.y, scale: canvas.stage.scale.x,
-    dockKey, dock: game.settings.settings.get(dockKey)?.scope === "client" ? localStorage.getItem(dockKey) : undefined,
   };
 }
 
@@ -1871,13 +1271,8 @@ async function restoreFixtureView(view) {
   }
   if (!same(targets(), view.targets)) game.user.updateTokenTargets(view.targets);
   await canvas.pan({ x: view.x, y: view.y, scale: view.scale });
-  if (view.dock !== undefined && localStorage.getItem(view.dockKey) !== view.dock) {
-    if (view.dock === null) localStorage.removeItem(view.dockKey);
-    else localStorage.setItem(view.dockKey, view.dock);
-  }
   if (!same(selected(), view.selected) || !same(targets(), view.targets)
-    || canvas.stage.pivot.x !== view.x || canvas.stage.pivot.y !== view.y || canvas.stage.scale.x !== view.scale
-    || (view.dock !== undefined && localStorage.getItem(view.dockKey) !== view.dock)) throw Error("View restoration failed.");
+    || canvas.stage.pivot.x !== view.x || canvas.stage.pivot.y !== view.y || canvas.stage.scale.x !== view.scale) throw Error("View restoration failed.");
 }
 
 function settingsMatch(expected, actual) {

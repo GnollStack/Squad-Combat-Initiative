@@ -1,0 +1,206 @@
+{
+  "name": "combatant-initialization",
+  "module": "squad-combat-initiative",
+  "requires": {
+    "bridgeBuild": true,
+    "modules": [
+      "squad-combat-initiative"
+    ],
+    "roles": {
+      "gm": 4,
+      "player": 1
+    }
+  },
+  "clients": [
+    {
+      "as": "gm"
+    },
+    {
+      "as": "player",
+      "mode": "real-gpu",
+      "viewport": {
+        "width": 1600,
+        "height": 1000
+      }
+    }
+  ],
+  "steps": [
+    {
+      "name": "Reserve an idle, paused test scene",
+      "on": "gm",
+      "evaluate": {
+        "code": "const d=game.modules.get('squad-combat-initiative')?.api?.diagnostics;\nif(!game.user.isActiveGM||game.user.role!==4||!canvas.ready||game.combat||!game.paused||!d?.getMutationAvailability({confirmMutation:true})?.available||globalThis.__sciCreateCheck)throw Error('Prepare an idle paused GM session with diagnostics');\nconst fixture={runId:'sci-init-'+foundry.utils.randomID(),sceneId:canvas.scene.id,world:game.world.id,user:game.user.id};\nglobalThis.__sciCreateCheck={...fixture,busy:false};\nreturn fixture;",
+        "timeoutMs": 20000
+      },
+      "saveAs": "fixture"
+    },
+    {
+      "name": "Add eight tokens and observe membership at creation",
+      "on": "gm",
+      "evaluate": {
+        "code": "const run=globalThis.__sciCreateCheck,S='squad-combat-initiative';\nif(!run||run.runId!==args.runId||run.busy||run.user!==game.user.id||run.world!==game.world.id||run.sceneId!==canvas.scene.id||!game.user.isActiveGM)throw Error('Verify the fixture identity and pending operations');\nrun.busy=true;\n\nconst prefix='SCI-MCP-FIXTURE '+run.runId,scene=canvas.scene;\nconst marker={runId:run.runId,action:'scenario',fixtureName:prefix+' scenario',worldId:run.world,sceneId:scene.id,createdAt:new Date().toISOString()};\nconst flags={[S]:{diagnosticsFixture:marker}};\nconst listeners=[];\ntry {\n const a=await Actor.create({name:prefix+' Actor',type:'npc',flags});\n const tokens=await scene.createEmbeddedDocuments('Token',Array.from({length:8},(_,i)=>({name:prefix+' '+i,actorId:a.id,actorLink:false,flags,x:scene.dimensions.sceneX+(i%4+2)*scene.grid.size,y:scene.dimensions.sceneY+(Math.floor(i/4)+2)*scene.grid.size})));\n const c=await game.combats.documentClass.create({name:prefix+' Combat',scene:scene.id,active:false,flags});\n const seen=[],updates=[];\n for(const [event,list] of [['createCombatant',seen],['updateCombatant',updates]])listeners.push([event,Hooks.on(event,m=>{if(m.parent===c)list.push([m.id,m.getFlag(S,'groupId')]);})]);\n const rows=await c.createEmbeddedDocuments('Combatant',tokens.map(t=>({tokenId:t.id,actorId:a.id,sceneId:scene.id,flags})));\n await c.activate();\n return {combatId:c.id,actorIds:[a.id],tokenIds:tokens.map(t=>t.id),parent:scene.uuid,memberIds:rows.map(m=>m.id),seen,updates};\n} finally {\n for(const [event,id] of listeners)Hooks.off(event,id);\n run.busy=false;\n}",
+        "timeoutMs": 20000,
+        "args": {
+          "runId": {
+            "$var": "fixture.runId"
+          }
+        }
+      },
+      "saveAs": "stage"
+    },
+    {
+      "name": "Each committed member already has its default without a repair",
+      "on": "gm",
+      "evaluate": {
+        "code": "const ids=args.memberIds;\nreturn ids.length===8&&new Set(ids).size===8&&args.seen.length===8&&args.updates.length===0&&ids.every(id=>args.seen.some(([actual,value])=>actual===id&&value==='ungrouped'));",
+        "timeoutMs": 20000,
+        "args": {
+          "memberIds": {
+            "$var": "stage.memberIds"
+          },
+          "seen": {
+            "$var": "stage.seen"
+          },
+          "updates": {
+            "$var": "stage.updates"
+          }
+        },
+        "expect": {
+          "equals": true
+        }
+      }
+    },
+    {
+      "name": "Verify the same eight memberships on the gm",
+      "on": "gm",
+      "evaluate": {
+        "code": "const S='squad-combat-initiative',until=performance.now()+5000;\ndo{\n const c=game.combat;\n if(c?.id===args.combatId&&c.combatants.size===8&&args.memberIds.every(id=>c.combatants.get(id)?.getFlag(S,'groupId')==='ungrouped'))return true;\n await new Promise(resolve=>setTimeout(resolve,40));\n}while(performance.now()<until);\nreturn false;",
+        "timeoutMs": 20000,
+        "args": {
+          "combatId": {
+            "$var": "stage.combatId"
+          },
+          "memberIds": {
+            "$var": "stage.memberIds"
+          }
+        },
+        "expect": {
+          "equals": true
+        }
+      }
+    },
+    {
+      "name": "Verify the same eight memberships on the player",
+      "on": "player",
+      "evaluate": {
+        "code": "const S='squad-combat-initiative',until=performance.now()+5000;\ndo{\n const c=game.combat;\n if(c?.id===args.combatId&&c.combatants.size===8&&args.memberIds.every(id=>c.combatants.get(id)?.getFlag(S,'groupId')==='ungrouped'))return true;\n await new Promise(resolve=>setTimeout(resolve,40));\n}while(performance.now()<until);\nreturn false;",
+        "timeoutMs": 20000,
+        "args": {
+          "combatId": {
+            "$var": "stage.combatId"
+          },
+          "memberIds": {
+            "$var": "stage.memberIds"
+          }
+        },
+        "expect": {
+          "equals": true
+        }
+      }
+    }
+  ],
+  "cleanup": [
+    {
+      "name": "Remove only this run and check for remaining fixtures",
+      "on": "gm",
+      "evaluate": {
+        "code": "const run=globalThis.__sciCreateCheck,S='squad-combat-initiative';\nif(!run||run.runId!==args.runId||run.busy||run.user!==game.user.id||run.world!==game.world.id||run.sceneId!==canvas.scene.id||!game.user.isActiveGM)throw Error('Verify the fixture identity and pending operations');\nrun.busy=true;\n\ntry {\n const r=await game.modules.get(S).api.diagnostics.actions.cleanupFixtures({confirmMutation:true,runId:run.runId});\n if(!r?.success||!Object.keys(r.remainingFixtures??{}).length||Object.values(r.remainingFixtures).some(n=>n!==0))return false;\n delete globalThis.__sciCreateCheck;\n return true;\n}finally{run.busy=false;}",
+        "timeoutMs": 20000,
+        "args": {
+          "runId": {
+            "$var": "fixture.runId"
+          }
+        },
+        "expect": {
+          "equals": true
+        }
+      }
+    }
+  ],
+  "expectCleanup": [
+    {
+      "on": "gm",
+      "storedSettings": true
+    },
+    {
+      "on": "gm",
+      "absent": {
+        "type": "Actor",
+        "id": {
+          "$var": "stage.actorIds"
+        }
+      }
+    },
+    {
+      "on": "gm",
+      "embeddedAbsent": {
+        "type": "Token",
+        "parentUuid": {
+          "$var": "stage.parent"
+        },
+        "id": {
+          "$var": "stage.tokenIds"
+        }
+      }
+    },
+    {
+      "on": "gm",
+      "clientState": "pause"
+    },
+    {
+      "on": "gm",
+      "clientState": "scene"
+    },
+    {
+      "on": "gm",
+      "clientState": "camera"
+    },
+    {
+      "on": "gm",
+      "clientState": "selection"
+    },
+    {
+      "on": "gm",
+      "clientState": "targets"
+    },
+    {
+      "on": "gm",
+      "absent": {
+        "type": "Combat",
+        "id": {
+          "$var": "stage.combatId"
+        }
+      }
+    },
+    {
+      "on": "gm",
+      "collection": "messages"
+    },
+    {
+      "on": "player",
+      "clientState": "scene"
+    },
+    {
+      "on": "player",
+      "clientState": "camera"
+    },
+    {
+      "on": "player",
+      "clientState": "selection"
+    },
+    {
+      "on": "player",
+      "clientState": "targets"
+    }
+  ]
+}

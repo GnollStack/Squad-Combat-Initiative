@@ -48,7 +48,6 @@ body:
         Example:
         - libWrapper
         - Midi-QOL
-        - Combat Carousel
         - Monk's Little Details
     validations:
       required: true

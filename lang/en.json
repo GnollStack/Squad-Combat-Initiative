@@ -40,77 +40,6 @@
         "Name": "Default Initiative Mode",
         "Hint": "Choose how new squads calculate initiative. Shared gives every member the same roll."
       },
-      "CarouselSquadCards": {
-        "Name": "Show squad cards in the carousel",
-        "Hint": "Collapses each squad to one card in Carousel Combat Tracker. The squad taking its turn expands beside its card."
-      },
-      "CarouselExpandDirection": {
-        "Name": "Expand direction",
-        "Hint": "Show members along the bar, stack them beside it, or cycle through one portrait at a time.",
-        "Choices": {
-          "Along": "Along the carousel",
-          "Away": "Away from the carousel",
-          "Cycle": "One at a time"
-        }
-      },
-      "CarouselMemberOrder": {
-        "Name": "Member order",
-        "Hint": "Turn order keeps the list still while the current member moves along it. Current member first keeps them next to the card, with those still to act behind them and those who have acted moving to the end. This doesn't apply to One at a time.",
-        "Choices": {
-          "Turn": "Turn order",
-          "Current": "Current member first"
-        }
-      },
-      "CarouselMembersShown": {
-        "Name": "Members shown when expanded",
-        "Hint": "How many members an expanded squad shows at once. The scroll wheel moves through the rest. One at a time always shows one."
-      },
-      "CarouselPreviewCount": {
-        "Name": "Mini portraits on a collapsed card",
-        "Hint": "How many member portraits a collapsed card shows. Set to 0 for none."
-      },
-      "CarouselCollapse": {
-        "Name": "Squads that collapse",
-        "Hint": "Keeping friendly squads expanded lets players see every member of their own side.",
-        "Choices": {
-          "All": "All squads",
-          "Hostile": "Keep friendly squads expanded"
-        }
-      },
-      "CarouselDefeated": {
-        "Name": "Defeated members",
-        "Hint": "Dimmed members stay in the expanded list. Otherwise they only count toward the squad's total.",
-        "Choices": {
-          "Dim": "Show them dimmed",
-          "Count": "Count them only"
-        }
-      },
-      "CarouselFadeEdges": {
-        "Name": "Fade the edges of expanded squads",
-        "Hint": "Members at an edge fade out when more of the squad is hidden that way. The current member never fades, and hovering a member brings it back."
-      },
-      "CarouselShowHealth": {
-        "Name": "Show the squad's health on the card",
-        "Hint": "A bar of the squad's total hit points. Only GMs and Assistants see it."
-      },
-      "CarouselShowNext": {
-        "Name": "Highlight the squad that's up next",
-        "Hint": "A glow on the next squad's card. Nothing lights up if the next combatant isn't in a squad."
-      },
-      "CarouselDimDefeated": {
-        "Name": "Dim fully defeated squads",
-        "Hint": "Greys out a card once every member is down."
-      },
-      "CarouselShowInitiative": {
-        "Name": "Show initiative on the card"
-      },
-      "CarouselShowMorale": {
-        "Name": "Show Broken members on the card",
-        "Hint": "Players only see this when the Player Morale Visibility setting allows it."
-      },
-      "CarouselShowCaptain": {
-        "Name": "Show the captain's crown on the card"
-      },
       "EncounterSquads": {
         "Name": "Encounter Squads",
         "Hint": "Create one squad per placed Encounter. D&D 5e must add its members to combat. Use Manage squad to reorganize it."
@@ -360,7 +289,8 @@
       "NativeGroupingDisabled": "Native grouping is disabled while Squad Combat Initiative is enabled. Use an SCI squad instead.",
       "InvalidSize": "Enter a whole number of at least 2 or leave the limit blank.",
       "RosterChanged": "The roster changed. Review it again before applying.",
-      "RollInterrupted": "The squad changed or a roll was interrupted. Check the tracker and chat before rolling again."
+      "RollInterrupted": "The squad changed or a roll was interrupted. Check the tracker and chat before rolling again.",
+      "IncompatibleTracker": "Squad Combat Initiative is no longer compatible with Carousel Combat Tracker due to combat performance issues. Disable Carousel Combat Tracker in Manage Modules and use the Foundry combat tracker."
     },
     "Chat": {
       "InitiativeFlavor": "{name} rolls for Initiative!",
@@ -448,25 +378,6 @@
       "Member": "Guard Captain",
       "Reset": "Restore defaults"
     },
-    "Carousel": {
-      "Acted": "{acted}/{total} acted",
-      "Health": "{value}/{max} HP",
-      "UpNext": "Up next",
-      "Previous": "Show earlier members",
-      "Next": "Show later members",
-      "ToggleVisibility": "Hide or show squad",
-      "Settings": {
-        "Title": "Carousel Settings",
-        "Name": "Carousel Settings",
-        "Label": "Configure",
-        "Hint": "Carousel Combat Tracker can slow initiative rolls in large encounters, even with squad cards off."
-      },
-      "Unavailable": {
-        "NotInstalled": "Carousel Combat Tracker is not installed.",
-        "NotEnabled": "Carousel Combat Tracker is installed but not enabled in this world.",
-        "Unsupported": "This version of Carousel Combat Tracker is not supported, so squad cards are off."
-      }
-    },
     "Card": {
       "Rename": "Rename squad",
       "RenameLabel": "Rename {name}",
@@ -526,7 +437,6 @@
       "Tracker": "Combat tracker",
       "Visibility": "Visibility",
       "Advanced": "Advanced",
-      "Carousel": "Carousel",
       "Manage": "Manage squad",
       "Overview": "Morale overview",
       "Title": "Manage {name}",
